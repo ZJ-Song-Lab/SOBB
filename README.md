@@ -8,11 +8,11 @@ This repository contains the JDet/Jittor implementation, configurations, and res
 
 SOBB is an oriented bounding-box detector for SAR ship detection. An outer horizontal bounding box (HBB) and an occupancy ratio define two analytic oriented bounding-box (OBB) candidates. A shared risk-aware scorer selects one candidate. Decoupled Shape–Orientation Feature (DSOF) routing supplies task-specific features to scale and alignment branches, and Shape-Assisted Label Assignment (SALA) combines IoU with occupancy consistency.
 
-![Figure 1: HBBs and OBBs in a dense SAR scene](docs/images/fig1_hbb_vs_obb.jpg)
+<img src="docs/images/fig1_hbb_vs_obb.jpg" width="420" alt="Figure 1: HBBs and OBBs in a dense SAR scene">
 
 *Fig. 1. HBBs (green) and OBBs (yellow) in a dense SAR scene with red object masks.*
 
-![Figure 2: Representation discontinuity examples](docs/images/fig2_representation_discontinuity.png)
+<img src="docs/images/fig2_representation_discontinuity.png" width="420" alt="Figure 2: Representation discontinuity examples">
 
 *Fig. 2. Representation boundary and near-square ambiguity in oriented box regression.*
 
@@ -20,17 +20,34 @@ SOBB is an oriented bounding-box detector for SAR ship detection. An outer horiz
 
 ### Analytic Two-Candidate Geometry
 
-For an outer HBB of width $w$ and height $h$ with origin at its lower-left corner, an intercept pair $(x,y)$ defines vertices $V_1(x,0)$, $V_2(0,y)$, $V_3(w-x,h)$, and $V_4(w,h-y)$. The constraints are
+For an outer HBB of width `w` and height `h` with origin at its lower-left corner, an intercept pair `(x, y)` defines four vertices:
 
-$$y(h-y)=x(w-x),\qquad S=\frac{xy+(h-y)(w-x)}{wh}=\frac{\mathrm{Area}(H\setminus B)}{wh}.$$
+```text
+V1 = (x, 0),  V2 = (0, y),  V3 = (w - x, h),  V4 = (w, h - y)
+```
 
-With $u=x-w/2$, $v=y-h/2$, $C_1=(w^2-h^2)/4$, $C_2=wh(2S-1)/4$, $R=\sqrt{C_1^2+4C_2^2}$, $A=\sqrt{(R+C_1)/2}$, and $B=\sqrt{(R-C_1)/2}$, the two intercept pairs are
+The intercept pair satisfies:
 
-$$(x_1,y_1)=\left(\frac{w}{2}+A,\ \frac{h}{2}+\sigma(C_2)B\right),\qquad (x_2,y_2)=\left(\frac{w}{2}-A,\ \frac{h}{2}-\sigma(C_2)B\right).$$
+```text
+y(h - y) = x(w - x)
+S = [x*y + (h - y)(w - x)] / (w*h)
+```
 
-The head predicts the 7-parameter vector $(t_x,t_y,t_w,t_h,z_s,s_1,s_2)$. The occupancy logit is decoded as $\hat t_s=\mathrm{clip}(\mathrm{sigmoid}(z_s),\epsilon,1-\epsilon)$ with $\hat S=1-\hat t_s$, and $s_1,s_2$ are candidate-quality logits from the shared scorer with embedding input $(a_k/\hat w,b_k/\hat h,\log(\hat w/\hat h),\hat S)$.
+The two analytic OBB candidates use:
 
-![Figure 3: Analytic geometry](docs/images/fig3_geometry.jpg)
+```text
+C1 = (w^2 - h^2) / 4
+C2 = w*h*(2S - 1) / 4
+R  = sqrt(C1^2 + 4*C2^2)
+A  = sqrt((R + C1) / 2)
+B  = sqrt((R - C1) / 2)
+(x1, y1) = (w/2 + A, h/2 + sigma(C2)*B)
+(x2, y2) = (w/2 - A, h/2 - sigma(C2)*B)
+```
+
+The head predicts `(t_x, t_y, t_w, t_h, z_s, s_1, s_2)`. Occupancy is decoded as `t_s = clip(sigmoid(z_s), eps, 1 - eps)` and `S = 1 - t_s`. Candidate scores `s_1` and `s_2` are produced by the shared scorer from `(a_k / w_hat, b_k / h_hat, log(w_hat / h_hat), S)`.
+
+<img src="docs/images/fig3_geometry.jpg" width="450" alt="Figure 3: Analytic geometry">
 
 *Fig. 3. HBB-to-OBB candidate geometry.*
 
@@ -38,9 +55,9 @@ The head predicts the 7-parameter vector $(t_x,t_y,t_w,t_h,z_s,s_1,s_2)$. The oc
 
 *Fig. 4. SOBB detector architecture.*
 
-### Decoupled Shape–Orientation Feature (DSOF)
+### Decoupled Shape-Orientation Feature (DSOF)
 
-DSOF routes an aligned feature map $X$ into a scale-aware stream $F_{\mathrm{scale}}$ and an alignment-aware stream $F_{\mathrm{align}}$. The scale stream uses global channel attention; the alignment stream uses local spatial attention. The regression towers produce the scale tuple $(t_w,t_h,t_s)$ and the alignment tuple $(t_x,t_y)$.
+DSOF routes an aligned feature map `X` into a scale-aware stream `F_scale` and an alignment-aware stream `F_align`. The scale stream uses global channel attention; the alignment stream uses local spatial attention. The regression towers produce the scale tuple `(t_w, t_h, t_s)` and the alignment tuple `(t_x, t_y)`.
 
 ![Figure 5: DSOF module](docs/images/fig5_dsof.jpg)
 
@@ -48,37 +65,26 @@ DSOF routes an aligned feature map $X$ into a scale-aware stream $F_{\mathrm{sca
 
 ### Risk-Aware Pairwise Scoring
 
-For candidate set $P_k$ ($k\in\{1,2\}$), $q_k=\mathrm{IoU}(\mathrm{sg}(P_k),G)$ and candidate separation $D=1-\mathrm{IoU}(\mathrm{sg}(P_1),\mathrm{sg}(P_2))$. The risk-aware scorer loss combines calibration, pairwise ranking, and a separation-dependent margin:
+For candidate set `P_k` (`k = 1, 2`), `q_k = IoU(sg(P_k), G)` and candidate separation is `D = 1 - IoU(sg(P_1), sg(P_2))`. The risk-aware scorer loss combines three terms:
 
-$$
-\mathcal{L}_{\mathrm{cal}}=\sum_k \mathrm{BCE}(\mathrm{sigmoid}(\ell_k),q_k),\qquad
-\mathcal{L}_{\mathrm{pair}}=\mathrm{KL}(\pi^*\,\|\,\pi),\qquad
-\pi^*_k=\frac{e^{q_k/\tau_q}}{\sum_j e^{q_j/\tau_q}},\quad
-\pi_k=\frac{e^{\ell_k/\tau_s}}{\sum_j e^{\ell_j/\tau_s}}.
-$$
+- **Calibration:** binary cross-entropy between `sigmoid(l_k)` and `q_k`.
+- **Pairwise ranking:** KL divergence between the target distribution `softmax(q / tau_q)` and the predicted distribution `softmax(l / tau_s)`.
+- **Margin:** hinge loss on `l_1 - l_2` with margin term `mu * D * g`, activated when `g > eta`, where `g = |q_1 - q_2|` and `y = sign(q_1 - q_2)`.
 
-$$
-\mathcal{L}_{\mathrm{margin}}=\mathbf{1}[g>\eta]\left[\mu D g-y(\ell_1-\ell_2)\right]_+,\quad
-g=|q_1-q_2|,\quad y=\mathrm{sign}(q_1-q_2),
-$$
+Default values are `eta = 0.05`, `mu = 1`, `tau_q = 0.10`, and `tau_s = 1`.
 
-where $D=1-\mathrm{IoU}(\mathrm{sg}(\hat P_1),\mathrm{sg}(\hat P_2))$, $\eta=0.05$, $\mu=1$, $\tau_q=0.10$, and $\tau_s=1$. The optional candidate-set consistency term is
-
-$$
-\mathcal{L}_{\mathrm{cons}}=\mathrm{KL}\!\left(\mathrm{sg}(\pi(x))\,\|\,\rho^\dagger\pi(T(x))\right),
-$$
-
-with $\rho^\dagger$ the permutation minimizing detached polygon distance over the two candidate permutations.
+The optional candidate-set consistency term is the KL divergence between the detached predicted distribution at `x` and the permuted distribution at the perturbed view `T(x)`. The permutation minimizes detached polygon distance over the two candidate permutations.
 
 ### Shape-Assisted Label Assignment (SALA)
 
-SALA keeps ATSS-style center-distance candidate collection and uses the quality statistic
+SALA keeps ATSS-style center-distance candidate collection and computes the quality statistic:
 
-$$
-Q=\mathrm{IoU}^{\alpha}\,C_S^{\beta},\qquad C_S=\mathrm{clip}(1-|S_{\mathrm{pred}}-S_{\mathrm{gt}}|,0,1),
-$$
+```text
+Q   = IoU^alpha * C_S^beta
+C_S = clip(1 - |S_pred - S_gt|, 0, 1)
+```
 
-with adaptive threshold $T=\mu_Q+\sigma_Q$. $\alpha=1$, $\beta_{\max}=1$, and $k=9$ are fixed. During assignment $S_{\mathrm{pred}}=1-\hat t_s$ is detached; $\beta$ ramps from 0 to 1 over epochs 5–10.
+The adaptive threshold is `T = mu_Q + sigma_Q` with `alpha = 1`, `beta_max = 1`, and `k = 9`. During assignment, `S_pred = 1 - t_s` is detached; `beta` ramps from 0 to 1 over epochs 5-10.
 
 ![Figure 6: SALA assignment](docs/images/fig6_sala.jpg)
 
