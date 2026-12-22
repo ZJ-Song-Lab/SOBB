@@ -74,7 +74,7 @@ class RboxSingleRoIExtractor(nn.Module):
         if len(feats) == 1:
             return self.roi_layers[0](feats[0], rois)
 
-        out_size = self.roi_layers[0].output_size[0]            #not sure
+        out_size = self.roi_layers[0].output_size[0]
         num_levels = len(feats)
         target_lvls = self.map_roi_levels(rois, num_levels)
         if isinstance(out_size, int):

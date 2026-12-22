@@ -68,7 +68,7 @@ model = dict(
                 use_dsof=True,
                 use_scorer=True,
                 use_sala=True,
-                consistency_mode='logit_noise',
+                consistency_mode='paired_view',
                 repr_mode='sobb',
                 assigner=dict(
                     type='SALAAssigner',
@@ -92,7 +92,7 @@ model = dict(
 dataset = dict(
     train=dict(
         type="RSDDDataset",
-        dataset_dir='/path/to/your/processed_RSDD/train_800',
+        dataset_dir='/path/to/processed_RSDD/train_800',
         transforms=[
             dict(
                 type="ContinuousResize",
@@ -120,7 +120,7 @@ dataset = dict(
     ),
     val=dict(
         type="RSDDDataset",
-        dataset_dir='/path/to/your/processed_RSDD/val_800',
+        dataset_dir='/path/to/processed_RSDD/val_800',
         transforms=[
             dict(
                 type="RotatedResize",
@@ -162,7 +162,6 @@ scheduler = dict(
 logger = dict(
     type="RunLogger")
 
-# when we the trained model from cshuan, image is rgb
 max_epoch = 36
 # eval_interval : epoch interval
 eval_interval = 1

@@ -1,114 +1,302 @@
 {
-  "schema_version": "5.0",
-  "description": "Configuration reuse map: maps paper experiment IDs to config files and training commands. Contains NO pre-computed result values -- all metrics must be obtained by running the training commands.",
+  "schema_version": "6.1",
+  "description": "Experiment-to-configuration map for manuscript Tables I, II, III, VII, XIII, and XIV.",
   "mappings": [
     {
       "paper_id": "R01",
       "config": "projects/s2anet/configs/ablations/r01_gt_bce_ssdd.py",
       "model": "GT-candidate independent BCE",
       "dataset": "SSDD",
-      "paper_table": "Table 1, row 1",
-      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r01_gt_bce_ssdd.py --seed {1,2,3,4,5}",
-      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r01_gt_bce_ssdd.py --eval --checkpoint latest"
+      "paper_table": "Table I, row 1",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r01_gt_bce_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r01_gt_bce_ssdd.py --task test --checkpoint latest"
     },
     {
       "paper_id": "R02",
       "config": "projects/s2anet/configs/ablations/r02_pred_aligned_ssdd.py",
       "model": "Prediction-aligned calibration",
       "dataset": "SSDD",
-      "paper_table": "Table 1, row 2",
-      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r02_pred_aligned_ssdd.py --seed {1,2,3,4,5}",
-      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r02_pred_aligned_ssdd.py --eval --checkpoint latest"
+      "paper_table": "Table I, row 2",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r02_pred_aligned_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r02_pred_aligned_ssdd.py --task test --checkpoint latest"
     },
     {
       "paper_id": "R03",
       "config": "projects/s2anet/configs/ablations/r03_pairwise_ssdd.py",
       "model": "Pairwise scoring",
       "dataset": "SSDD",
-      "paper_table": "Table 1, row 3",
-      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r03_pairwise_ssdd.py --seed {1,2,3,4,5}",
-      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r03_pairwise_ssdd.py --eval --checkpoint latest"
+      "paper_table": "Table I, row 3",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r03_pairwise_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r03_pairwise_ssdd.py --task test --checkpoint latest"
     },
     {
       "paper_id": "R04",
       "config": "projects/s2anet/configs/ablations/r04_risk_aware_ssdd.py",
-      "model": "Risk-aware, scorer-only (CORE)",
+      "model": "Risk-aware, scorer-only",
       "dataset": "SSDD",
-      "paper_table": "Table 1, bold row",
-      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r04_risk_aware_ssdd.py --seed {1,2,3,4,5}",
-      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r04_risk_aware_ssdd.py --eval --checkpoint latest"
+      "paper_table": "Table I, row 4",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r04_risk_aware_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r04_risk_aware_ssdd.py --task test --checkpoint latest"
     },
     {
       "paper_id": "R05",
       "config": "projects/s2anet/configs/ablations/r05_feature_joint_ssdd.py",
       "model": "Risk-aware, feature-joint",
       "dataset": "SSDD",
-      "paper_table": "Table 1, row 5",
-      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r05_feature_joint_ssdd.py --seed {1,2,3,4,5}",
-      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r05_feature_joint_ssdd.py --eval --checkpoint latest"
+      "paper_table": "Table I, row 5",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r05_feature_joint_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r05_feature_joint_ssdd.py --task test --checkpoint latest"
     },
     {
       "paper_id": "R06",
       "config": "projects/s2anet/configs/ablations/r06_fully_joint_ssdd.py",
       "model": "Risk-aware, fully joint",
       "dataset": "SSDD",
-      "paper_table": "Table 1, row 6",
-      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r06_fully_joint_ssdd.py --seed {1,2,3,4,5}",
-      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r06_fully_joint_ssdd.py --eval --checkpoint latest"
+      "paper_table": "Table I, row 6",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r06_fully_joint_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r06_fully_joint_ssdd.py --task test --checkpoint latest"
     },
     {
       "paper_id": "R07",
       "config": "projects/s2anet/configs/ablations/r07_consistency_ssdd.py",
       "model": "Risk-aware + consistency",
       "dataset": "SSDD",
-      "paper_table": "Table 1, last row",
-      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r07_consistency_ssdd.py --seed {1,2,3,4,5}",
-      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r07_consistency_ssdd.py --eval --checkpoint latest"
+      "paper_table": "Table I, row 7",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r07_consistency_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/r07_consistency_ssdd.py --task test --checkpoint latest"
     },
     {
-      "paper_id": "F02/X17",
-      "config": "projects/s2anet/configs/roitransformer_r50_fpn_1x_ssdd.py",
-      "model": "SOBB+DSOF+SALA (full risk-aware, two-stage)",
-      "dataset": "SSDD (RBox)",
-      "paper_table": "Table 6, Ours-Two",
-      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/roitransformer_r50_fpn_1x_ssdd.py --seed {1,2,3,4,5}",
-      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/roitransformer_r50_fpn_1x_ssdd.py --eval --checkpoint latest"
+      "paper_id": "D01",
+      "config": "projects/s2anet/configs/ablations/d01_shared_tower_ssdd.py",
+      "model": "Shared tower",
+      "dataset": "SSDD",
+      "paper_table": "Table II, row 1",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/d01_shared_tower_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/d01_shared_tower_ssdd.py --task test --checkpoint latest"
     },
     {
-      "paper_id": "F03/X18",
-      "config": "projects/s2anet/configs/roitransformer_r50_fpn_1x_rsdd.py",
-      "model": "SOBB+DSOF+SALA (full risk-aware, two-stage)",
+      "paper_id": "D02",
+      "config": "projects/s2anet/configs/ablations/d02_two_heads_ssdd.py",
+      "model": "Two heads",
+      "dataset": "SSDD",
+      "paper_table": "Table II, row 2",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/d02_two_heads_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/d02_two_heads_ssdd.py --task test --checkpoint latest"
+    },
+    {
+      "paper_id": "D03",
+      "config": "projects/s2anet/configs/ablations/d03_dual_se_ssdd.py",
+      "model": "Dual-SE",
+      "dataset": "SSDD",
+      "paper_table": "Table II, row 3",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/d03_dual_se_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/d03_dual_se_ssdd.py --task test --checkpoint latest"
+    },
+    {
+      "paper_id": "D04",
+      "config": "projects/s2anet/configs/ablations/d04_dual_spatial_ssdd.py",
+      "model": "Dual-spatial",
+      "dataset": "SSDD",
+      "paper_table": "Table II, row 4",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/d04_dual_spatial_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/d04_dual_spatial_ssdd.py --task test --checkpoint latest"
+    },
+    {
+      "paper_id": "D05",
+      "config": "projects/s2anet/configs/ablations/d05_dsof_ssdd.py",
+      "model": "DSOF",
+      "dataset": "SSDD",
+      "paper_table": "Table II, row 5",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/d05_dsof_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/d05_dsof_ssdd.py --task test --checkpoint latest"
+    },
+    {
+      "paper_id": "D06",
+      "config": "projects/s2anet/configs/ablations/d06_swapped_ssdd.py",
+      "model": "Swapped DSOF",
+      "dataset": "SSDD",
+      "paper_table": "Table II, row 6",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/d06_swapped_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/d06_swapped_ssdd.py --task test --checkpoint latest"
+    },
+    {
+      "paper_id": "A01",
+      "config": "projects/s2anet/configs/ablations/a01_max_iou_ssdd.py",
+      "model": "Max-IoU",
+      "dataset": "SSDD",
+      "paper_table": "Table III, row 1",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/a01_max_iou_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/a01_max_iou_ssdd.py --task test --checkpoint latest"
+    },
+    {
+      "paper_id": "A02",
+      "config": "projects/s2anet/configs/ablations/a02_original_atss_ssdd.py",
+      "model": "Original ATSS",
+      "dataset": "SSDD",
+      "paper_table": "Table III, row 2",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/a02_original_atss_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/a02_original_atss_ssdd.py --task test --checkpoint latest"
+    },
+    {
+      "paper_id": "A03",
+      "config": "projects/s2anet/configs/ablations/a03_decoded_iou_ssdd.py",
+      "model": "Decoded IoU (beta=0)",
+      "dataset": "SSDD",
+      "paper_table": "Table III, row 3",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/a03_decoded_iou_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/a03_decoded_iou_ssdd.py --task test --checkpoint latest"
+    },
+    {
+      "paper_id": "A04",
+      "config": "projects/s2anet/configs/ablations/a04_sala_no_warmup_ssdd.py",
+      "model": "SALA, no warm-up",
+      "dataset": "SSDD",
+      "paper_table": "Table III, row 4",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/a04_sala_no_warmup_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/a04_sala_no_warmup_ssdd.py --task test --checkpoint latest"
+    },
+    {
+      "paper_id": "A05",
+      "config": "projects/s2anet/configs/ablations/a05_sala_warmup_ssdd.py",
+      "model": "SALA, warm-up",
+      "dataset": "SSDD",
+      "paper_table": "Table III, row 5",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/a05_sala_warmup_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/a05_sala_warmup_ssdd.py --task test --checkpoint latest"
+    },
+    {
+      "paper_id": "A06",
+      "config": "projects/s2anet/configs/ablations/a06_occupancy_only_ssdd.py",
+      "model": "Occupancy only (alpha=0)",
+      "dataset": "SSDD",
+      "paper_table": "Table III, row 6",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/a06_occupancy_only_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/ablations/a06_occupancy_only_ssdd.py --task test --checkpoint latest"
+    },
+    {
+      "paper_id": "T01",
+      "config": "projects/s2anet/configs/repr/s2anet_r50_fpn_1x_rsdd_angle.py",
+      "model": "Angle",
       "dataset": "RSDD",
-      "paper_table": "Table 7, Ours-Two",
-      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/roitransformer_r50_fpn_1x_rsdd.py --seed {1,2,3,4,5}",
-      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/roitransformer_r50_fpn_1x_rsdd.py --eval --checkpoint latest"
+      "paper_table": "Table VII, row 1",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/repr/s2anet_r50_fpn_1x_rsdd_angle.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/repr/s2anet_r50_fpn_1x_rsdd_angle.py --task test --checkpoint latest"
+    },
+    {
+      "paper_id": "T02",
+      "config": "projects/s2anet/configs/repr/s2anet_r50_fpn_1x_rsdd_gwd.py",
+      "model": "GWD",
+      "dataset": "RSDD",
+      "paper_table": "Table VII, row 2",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/repr/s2anet_r50_fpn_1x_rsdd_gwd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/repr/s2anet_r50_fpn_1x_rsdd_gwd.py --task test --checkpoint latest"
+    },
+    {
+      "paper_id": "T03",
+      "config": "projects/s2anet/configs/repr/s2anet_r50_fpn_1x_rsdd_kfiou.py",
+      "model": "KFIoU",
+      "dataset": "RSDD",
+      "paper_table": "Table VII, row 3",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/repr/s2anet_r50_fpn_1x_rsdd_kfiou.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/repr/s2anet_r50_fpn_1x_rsdd_kfiou.py --task test --checkpoint latest"
+    },
+    {
+      "paper_id": "T04",
+      "config": "projects/s2anet/configs/repr/s2anet_r50_fpn_1x_rsdd_gt_bce.py",
+      "model": "GT-candidate BCE-SOBB",
+      "dataset": "RSDD",
+      "paper_table": "Table VII, row 5",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/repr/s2anet_r50_fpn_1x_rsdd_gt_bce.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/repr/s2anet_r50_fpn_1x_rsdd_gt_bce.py --task test --checkpoint latest"
+    },
+    {
+      "paper_id": "T05",
+      "config": "projects/s2anet/configs/repr/s2anet_r50_fpn_1x_rsdd_sobb.py",
+      "model": "Risk-aware SOBB",
+      "dataset": "RSDD",
+      "paper_table": "Table VII, row 6",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/repr/s2anet_r50_fpn_1x_rsdd_sobb.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/repr/s2anet_r50_fpn_1x_rsdd_sobb.py --task test --checkpoint latest"
+    },
+    {
+      "paper_id": "F02",
+      "config": "projects/s2anet/configs/roitransformer_r50_fpn_1x_ssdd.py",
+      "model": "SOBB+DSOF+SALA two-stage",
+      "dataset": "SSDD",
+      "paper_table": "Table XIII, Ours-Two",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/roitransformer_r50_fpn_1x_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/roitransformer_r50_fpn_1x_ssdd.py --task test --checkpoint latest"
+    },
+    {
+      "paper_id": "F03",
+      "config": "projects/s2anet/configs/roitransformer_r50_fpn_1x_rsdd.py",
+      "model": "SOBB+DSOF+SALA two-stage",
+      "dataset": "RSDD",
+      "paper_table": "Table XIV, Ours-Two",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/roitransformer_r50_fpn_1x_rsdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/roitransformer_r50_fpn_1x_rsdd.py --task test --checkpoint latest"
     },
     {
       "paper_id": "F04",
       "config": "projects/s2anet/configs/s2anet_r50_fpn_1x_ssdd.py",
-      "model": "SOBB+DSOF+SALA (full risk-aware, single-stage)",
-      "dataset": "SSDD (RBox)",
-      "paper_table": "Table 6, Ours-Single",
-      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/s2anet_r50_fpn_1x_ssdd.py --seed {1,2,3,4,5}",
-      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/s2anet_r50_fpn_1x_ssdd.py --eval --checkpoint latest"
+      "model": "SOBB+DSOF+SALA single-stage",
+      "dataset": "SSDD",
+      "paper_table": "Table XIII, Ours-Single",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/s2anet_r50_fpn_1x_ssdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/s2anet_r50_fpn_1x_ssdd.py --task test --checkpoint latest"
     },
     {
       "paper_id": "F05",
       "config": "projects/s2anet/configs/s2anet_r50_fpn_1x_rsdd.py",
-      "model": "SOBB+DSOF+SALA (full risk-aware, single-stage)",
+      "model": "SOBB+DSOF+SALA single-stage",
       "dataset": "RSDD",
-      "paper_table": "Table 7, Ours-Single",
-      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/s2anet_r50_fpn_1x_rsdd.py --seed {1,2,3,4,5}",
-      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/s2anet_r50_fpn_1x_rsdd.py --eval --checkpoint latest"
+      "paper_table": "Table XIV, Ours-Single",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/s2anet_r50_fpn_1x_rsdd.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/s2anet_r50_fpn_1x_rsdd.py --task test --checkpoint latest"
+    },
+    {
+      "paper_id": "F06",
+      "config": "projects/s2anet/configs/roitransformer_r50_fpn_1x_ssdd_trainval.py",
+      "model": "SOBB+DSOF+SALA two-stage trainval",
+      "dataset": "SSDD",
+      "paper_table": "Table XIII, Ours-Two",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/roitransformer_r50_fpn_1x_ssdd_trainval.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/roitransformer_r50_fpn_1x_ssdd_trainval.py --task test --checkpoint latest"
+    },
+    {
+      "paper_id": "F07",
+      "config": "projects/s2anet/configs/roitransformer_r50_fpn_1x_rsdd_trainval.py",
+      "model": "SOBB+DSOF+SALA two-stage trainval",
+      "dataset": "RSDD",
+      "paper_table": "Table XIV, Ours-Two",
+      "train_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/roitransformer_r50_fpn_1x_rsdd_trainval.py --seed {1,2,3,4,5} --no-resume",
+      "eval_cmd": "python tools/run_net.py --config-file projects/s2anet/configs/roitransformer_r50_fpn_1x_rsdd_trainval.py --task test --checkpoint latest"
     }
   ],
-  "notes": [
-    "Ablation configs are in projects/s2anet/configs/ablations/",
-    "Run each with --seed {1,2,3,4,5} for five-seed experiments",
-    "scorer_mode: 'scorer_only' (detach both), 'feature_joint' (detach candidates only), 'fully_joint' (no detach)",
-    "lambda_cons > 0 requires perturbed second-view data pipeline support",
-    "Checkpoints must be generated by actual training runs",
-    "See results/reproduce_experiments.py for full training command catalog",
-    "This map contains NO pre-computed result values -- run training to obtain metrics"
+  "reuse_pairs": [
+    {
+      "paper_ids": [
+        "X14",
+        "R04"
+      ]
+    },
+    {
+      "paper_ids": [
+        "X15",
+        "A05"
+      ]
+    },
+    {
+      "paper_ids": [
+        "X16",
+        "D05"
+      ]
+    },
+    {
+      "paper_ids": [
+        "X17",
+        "F02"
+      ]
+    }
   ]
 }

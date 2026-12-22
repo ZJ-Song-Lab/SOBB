@@ -31,10 +31,16 @@ class SOBBHead(nn.Module):
                  loss_cal_weight=1.0,
                  loss_pair_weight=1.0,
                  loss_margin_weight=1.0,
+                 tau_q=0.10,
+                 tau_s=1.0,
+                 eta=0.05,
+                 mu=1.0,
                  use_dsof=True,
+                 dsof_mode='dsof',
+                 head_mode='decoupled',
                  use_scorer=True,
                  use_sala=True,
-                 consistency_mode='logit_noise',
+                 consistency_mode='paired_view',
                  repr_mode='sobb'):
         super(SOBBHead, self).__init__()
         self.num_classes = num_classes
@@ -63,9 +69,8 @@ class SOBBHead(nn.Module):
         # Cls branch
         self.fc_cls = nn.Linear(last_dim, num_classes)
 
-        # C1: Conditional DSOF Module
-        if use_dsof:
-            self.dsof = DSOF(in_channels)
+        if use_dsof and dsof_mode != 'none':
+            self.dsof = DSOF(in_channels, mode=dsof_mode)
         else:
             self.dsof = None
         self.lambda_cons = lambda_cons
@@ -73,7 +78,13 @@ class SOBBHead(nn.Module):
         self.loss_cal_weight = loss_cal_weight
         self.loss_pair_weight = loss_pair_weight
         self.loss_margin_weight = loss_margin_weight
+        self.tau_q = tau_q
+        self.tau_s = tau_s
+        self.eta = eta
+        self.mu = mu
         self.use_dsof = use_dsof
+        self.dsof_mode = dsof_mode
+        self.head_mode = head_mode
         self.use_scorer = use_scorer
         self.use_sala = use_sala
         self.consistency_mode = consistency_mode
@@ -85,20 +96,21 @@ class SOBBHead(nn.Module):
         out_dim_scale = 3 if reg_class_agnostic else 3 * num_classes
         out_dim_align = 2 if reg_class_agnostic else 2 * num_classes
 
-        # Shared FCs for decoupled features
         self.scale_fcs = nn.ModuleList([
             nn.Linear(in_channels * roi_feat_size * roi_feat_size, fc_out_channels),
             nn.ReLU()
         ])
-        self.align_fcs = nn.ModuleList([
-            nn.Linear(in_channels * roi_feat_size * roi_feat_size, fc_out_channels),
-            nn.ReLU()
-        ])
+        if head_mode == 'shared':
+            self.align_fcs = self.scale_fcs
+        else:
+            self.align_fcs = nn.ModuleList([
+                nn.Linear(in_channels * roi_feat_size * roi_feat_size, fc_out_channels),
+                nn.ReLU()
+            ])
 
         self.fc_reg_scale = nn.Linear(fc_out_channels, out_dim_scale)
         self.fc_reg_align = nn.Linear(fc_out_channels, out_dim_align)
 
-        # C1: Conditional candidate scorer
         if use_scorer:
             self.candidate_scorer_fc = CandidateScorerFC(fc_out_channels)
         else:
@@ -127,8 +139,7 @@ class SOBBHead(nn.Module):
         # x shape: [N, C, H, W] (RoI pooled features)
         # rrois: [N, 6] = (batch_ind, x, y, w, h, angle) rotated proposals
 
-        # C1: Conditional DSOF Feature Routing
-        if self.use_dsof:
+        if self.dsof is not None:
             f_scale, f_align = self.dsof(x)
         else:
             f_scale = x
@@ -148,9 +159,12 @@ class SOBBHead(nn.Module):
         reg_scale = self.fc_reg_scale(f_scale_flat)
 
         # Alignment branch (x, y only; s1, s2 from CandidateScorerFC)
-        f_align_flat = f_align.view(f_align.shape[0], -1)
-        for fc in self.align_fcs:
-            f_align_flat = fc(f_align_flat)
+        if self.head_mode == 'shared':
+            f_align_flat = f_scale_flat
+        else:
+            f_align_flat = f_align.view(f_align.shape[0], -1)
+            for fc in self.align_fcs:
+                f_align_flat = fc(f_align_flat)
         reg_align = self.fc_reg_align(f_align_flat)
 
         # 4. Candidate geometry + shared permutation-equivariant scoring
@@ -320,7 +334,7 @@ class SOBBHead(nn.Module):
         return labels, label_weights, bbox_targets, bbox_weights, pos_gt_obbs, pos_prop_hbbs
 
     def loss(self, cls_score, bbox_pred, labels, label_weights, bbox_targets, bbox_weights,
-             pos_gt_obbs=None, pos_prop_hbbs=None):
+             pos_gt_obbs=None, pos_prop_hbbs=None, paired=None):
         losses = dict()
         if cls_score is not None:
             avg_factor = jt.sum(label_weights > 0).float().item()
@@ -367,82 +381,43 @@ class SOBBHead(nn.Module):
                     if (self.loss_cal_weight == 0.0 and
                             self.loss_pair_weight == 0.0 and
                             self.loss_margin_weight == 0.0):
-                        # C2: R01 ablation: GT-candidate independent BCE.
-                        # Decode candidates from the GT-encoded target
-                        # (not from predictions) to construct a true
-                        # GT-candidate set, as defined in the paper.
-                        # This isolates the candidate source from the
-                        # prediction-aligned scoring used in R02+.
-                        pos_target_7 = jt.concat([
-                            bbox_targets[pos_inds, :5],
-                            bbox_targets[pos_inds, 5:7]
-                        ], dim=1)
+                        pos_target_7 = bbox_targets[pos_inds]
                         gt_cand1, gt_cand2 = sobbb_decode_both(
                             pos_prop_hbbs, pos_target_7,
                             means=list(self.bbox_coder.means),
-                            stds=list(self.bbox_coder.stds))
+                            stds=list(self.bbox_coder.stds),
+                            occupancy_is_logit=False)
                         q_gt, _ = compute_risk_aware_inputs(
                             gt_cand1, gt_cand2, pos_gt_obbs)
-                        # one-hot from GT candidate IoUs
-                        c1_better = (q_gt[:, 0] >= q_gt[:, 1]).astype(jt.float32)
-                        c2_better = (q_gt[:, 1] > q_gt[:, 0]).astype(jt.float32)
-                        target = jt.stack([c1_better, c2_better], dim=1)
-                        weight = jt.ones_like(target)
+                        weight = jt.ones_like(q_gt)
                         losses['loss_sobb_cls'] = self.loss_sobb_cls(
-                            amb_pred, target, weight,
+                            amb_pred, q_gt.detach(), weight,
                             avg_factor=max(avg_factor, 1.0))
                     else:
-                        l_score = risk_aware_score_loss(amb_pred, q, D,
+                        l_score = risk_aware_score_loss(
+                            amb_pred, q, D,
+                            tau_q=self.tau_q, tau_s=self.tau_s,
+                            eta=self.eta, mu=self.mu,
                             lambda_cal=self.loss_cal_weight,
                             lambda_pair=self.loss_pair_weight,
                             lambda_margin=self.loss_margin_weight)
                         losses['loss_sobb_cls'] = l_score.sum() / max(avg_factor, 1.0)
                 else:
                     losses['loss_sobb_cls'] = jt.array(0.0)
-
-        # Consistency loss (R07 ablation, paper Eq. 34-35):
-        # Computes prediction consistency between the original and a
-        # perturbed forward pass. The perturbation is a weak geometric
-        # transform (small rotation/translation) applied to RoI features.
-        if self.lambda_cons > 0:
-            import jittor as _jt
-            if pos_gt_obbs is not None and pos_prop_hbbs is not None and pos_gt_obbs.shape[0] > 0:
-                # S0-5: Consistency loss with correct signature.
-                # Pass OBB candidates (not q/D) to consistency_loss.
-                # The perturbed view applies weak geometric noise to decoded
-                # OBB candidates (rotation + translation, paper Section 3.4),
-                # and logit-space noise to the scorer output as a proxy for
-                # the perturbed forward pass (the second-view forward is not
-                # available inside loss(); the logit perturbation provides
-                # a non-zero, gradient-bearing consistency signal).
-                pos_pred_7 = jt.concat([reg_pred, amb_pred], dim=1)
-                cand1, cand2 = sobbb_decode_both(
-                    pos_prop_hbbs, pos_pred_7,
-                    means=list(self.bbox_coder.means), stds=list(self.bbox_coder.stds))
-                # Weak perturbation: small rotation + translation on OBBs
-                _n = cand1.shape[0]
-                _angle_noise = _jt.randn(_n) * 0.02  # ~1 degree
-                _trans_noise = _jt.randn(_n, 2) * 0.5  # ~0.5 pixel
-                cand1_p = cand1.clone()
-                cand1_p[:, 0] = cand1_p[:, 0] + _trans_noise[:, 0]
-                cand1_p[:, 1] = cand1_p[:, 1] + _trans_noise[:, 1]
-                cand1_p[:, 4] = cand1_p[:, 4] + _angle_noise
-                cand2_p = cand2.clone()
-                cand2_p[:, 0] = cand2_p[:, 0] + _trans_noise[:, 0]
-                cand2_p[:, 1] = cand2_p[:, 1] + _trans_noise[:, 1]
-                cand2_p[:, 4] = cand2_p[:, 4] + _angle_noise
-                # Perturbed scorer logits: add small noise to amb_pred as a
-                # proxy for the perturbed view's scorer output. This produces
-                # non-zero KL divergence and gradients.
-                amb_pred_p = amb_pred + _jt.randn_like(amb_pred) * 0.01
-                # Call consistency_loss with OBB candidates (not q/D)
-                l_cons = consistency_loss(
-                    amb_pred, amb_pred_p,
-                    cand1, cand2, cand1_p, cand2_p,
-                    tau_s=1.0, lambda_cons=self.lambda_cons)
-                losses['loss_cons'] = l_cons.mean()
-            else:
-                losses['loss_cons'] = jt.array(0.0)
+                if self.lambda_cons > 0:
+                    if paired is not None:
+                        pos_pred_7 = jt.concat([reg_pred, amb_pred], dim=1)
+                        cand1, cand2 = sobbb_decode_both(
+                            pos_prop_hbbs, pos_pred_7,
+                            means=list(self.bbox_coder.means),
+                            stds=list(self.bbox_coder.stds))
+                        l_cons = consistency_loss(
+                            amb_pred, paired['logits'],
+                            cand1, cand2, paired['cand1'], paired['cand2'],
+                            tau_s=self.tau_s, lambda_cons=self.lambda_cons)
+                        losses['loss_cons'] = l_cons.mean()
+                    else:
+                        losses['loss_cons'] = amb_pred.sum() * 0.0
         return losses
 
     def get_bboxes(self, rois, cls_score, bbox_pred, img_metas, cfg, rescale=False):

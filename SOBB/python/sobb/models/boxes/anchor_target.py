@@ -30,6 +30,7 @@ def anchor_target(anchor_list,
                   sampling=True,
                   unmap_outputs=True,
                   pred_s_list=None,
+                  pred_boxes_list=None,
                   num_level_anchors=None,
                   bbox_coder_type='DeltaXYWH'):
     """Compute regression and classification targets for anchors.
@@ -65,6 +66,8 @@ def anchor_target(anchor_list,
         gt_labels_list = [None for _ in range(num_imgs)]
     if pred_s_list is None:
         pred_s_list = [None] * num_imgs
+    if pred_boxes_list is None:
+        pred_boxes_list = [None] * num_imgs
     (all_labels, all_label_weights, all_bbox_targets, all_bbox_weights,
      pos_inds_list, neg_inds_list) = multi_apply(
         anchor_target_single,
@@ -75,6 +78,7 @@ def anchor_target(anchor_list,
         gt_labels_list,
         img_metas,
         pred_s_list,
+        pred_boxes_list,
         target_means=target_means,
         target_stds=target_stds,
         cfg=cfg,
@@ -120,6 +124,7 @@ def anchor_target_single(flat_anchors,
                          gt_labels,
                          img_meta,
                          pred_s,
+                         pred_boxes,
                          target_means,
                          target_stds,
                          cfg=None,
@@ -143,6 +148,7 @@ def anchor_target_single(flat_anchors,
     # assign gt and sample anchors
     anchors = flat_anchors[inside_flags, :]
     pred_s_inside = pred_s[inside_flags] if pred_s is not None else None
+    pred_boxes_inside = pred_boxes[inside_flags] if pred_boxes is not None else None
 
     num_level_anchors_inside = None
     if num_level_anchors is not None:
@@ -157,34 +163,36 @@ def anchor_target_single(flat_anchors,
         bbox_assigner = build_from_cfg(cfg.get('assigner', ''), BOXES)
         bbox_sampler = build_from_cfg(cfg.get('sampler', ''), BOXES)
 
-        _needs_lvl = 'num_level_bboxes' in inspect.signature(
-            bbox_assigner.assign).parameters
-        _needs_pred_s = 'pred_s' in inspect.signature(
-            bbox_assigner.assign).parameters
+        assign_params = inspect.signature(bbox_assigner.assign).parameters
+        _needs_lvl = 'num_level_bboxes' in assign_params
         assign_args = [anchors]
         if _needs_lvl and num_level_anchors_inside is not None:
             assign_args.append(num_level_anchors_inside)
         assign_args.extend([gt_bboxes, gt_bboxes_ignore, None])
-        if _needs_pred_s and pred_s_inside is not None:
-            assign_args.append(pred_s_inside)
+        assign_kwargs = {}
+        if 'pred_s' in assign_params and pred_s_inside is not None:
+            assign_kwargs['pred_s'] = pred_s_inside
+        if 'pred_boxes' in assign_params and pred_boxes_inside is not None:
+            assign_kwargs['pred_boxes'] = pred_boxes_inside
 
-        assign_result = bbox_assigner.assign(*assign_args)
+        assign_result = bbox_assigner.assign(*assign_args, **assign_kwargs)
         sampling_result = bbox_sampler.sample(assign_result, anchors, gt_bboxes)
     else:
         bbox_assigner = build_from_cfg(cfg.get('assigner', ''), BOXES)
 
-        _needs_lvl = 'num_level_bboxes' in inspect.signature(
-            bbox_assigner.assign).parameters
-        _needs_pred_s = 'pred_s' in inspect.signature(
-            bbox_assigner.assign).parameters
+        assign_params = inspect.signature(bbox_assigner.assign).parameters
+        _needs_lvl = 'num_level_bboxes' in assign_params
         assign_args = [anchors]
         if _needs_lvl and num_level_anchors_inside is not None:
             assign_args.append(num_level_anchors_inside)
         assign_args.extend([gt_bboxes, gt_bboxes_ignore, gt_labels])
-        if _needs_pred_s and pred_s_inside is not None:
-            assign_args.append(pred_s_inside)
+        assign_kwargs = {}
+        if 'pred_s' in assign_params and pred_s_inside is not None:
+            assign_kwargs['pred_s'] = pred_s_inside
+        if 'pred_boxes' in assign_params and pred_boxes_inside is not None:
+            assign_kwargs['pred_boxes'] = pred_boxes_inside
 
-        assign_result = bbox_assigner.assign(*assign_args)
+        assign_result = bbox_assigner.assign(*assign_args, **assign_kwargs)
         bbox_sampler = PseudoSampler()
         sampling_result = bbox_sampler.sample(assign_result, anchors,
                                               gt_bboxes)
@@ -241,7 +249,6 @@ def anchor_target_single(flat_anchors,
             neg_inds)
 
 
-# TODO for rotated box
 def anchor_inside_flags(flat_anchors, valid_flags, img_shape,
                         allowed_border=0):
     img_h, img_w = img_shape[:2]

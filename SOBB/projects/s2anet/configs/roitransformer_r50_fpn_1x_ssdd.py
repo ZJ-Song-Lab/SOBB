@@ -83,7 +83,7 @@ model = dict(
         use_dsof=True,
         use_scorer=True,
         use_sala=True,
-        consistency_mode='logit_noise',
+        consistency_mode='paired_view',
         repr_mode='sobb',
         num_classes=2,
         in_channels=256,
@@ -191,7 +191,7 @@ model = dict(
 dataset = dict(
     train=dict(
         type="SSDDDataset",
-        dataset_dir='/path/to/your/processed_SSDD/train_800',
+        dataset_dir='/path/to/processed_SSDD/train_800',
         transforms=[
             dict(
                 type="ContinuousResize",
@@ -219,7 +219,7 @@ dataset = dict(
     ),
     val=dict(
         type="SSDDDataset",
-        dataset_dir='/path/to/your/processed_SSDD/val_800',
+        dataset_dir='/path/to/processed_SSDD/val_800',
         transforms=[
             dict(
                 type="RotatedResize",

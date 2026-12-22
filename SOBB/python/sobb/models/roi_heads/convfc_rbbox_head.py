@@ -71,7 +71,7 @@ class ConvFCBBoxHeadRbbox(BBoxHeadRbbox):
                 self.reg_last_dim *= (self.roi_feat_size * self.roi_feat_size)
 
         #self.relu = nn.ReLU(inplace=True)
-        self.relu = nn.ReLU()               #warning: not sure
+        self.relu = nn.ReLU()
         # reconstruct fc_cls and fc_reg since input channels are changed
         if self.with_cls:
             self.fc_cls = nn.Linear(self.cls_last_dim, self.num_classes)

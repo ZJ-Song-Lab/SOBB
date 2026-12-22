@@ -1,17 +1,28 @@
-# S2ANet
+# S2ANet / SOBB Configurations
 
-### Training
-```sh
-python run_net.py --config-file=configs/s2anet_r50_fpn_1x_dota.py --task=train
+Run commands from the inner `SOBB/` directory.
+
+## Main Configurations
+
+| Dataset | Model | Config |
+|---|---|---|
+| SSDD | Two-stage SOBB | `configs/roitransformer_r50_fpn_1x_ssdd.py` |
+| SSDD | Single-stage SOBB | `configs/s2anet_r50_fpn_1x_ssdd.py` |
+| SSDD+ | Single-stage SOBB | `configs/s2anet_r50_fpn_1x_ssdd_plus.py` |
+| RSDD | Two-stage SOBB | `configs/roitransformer_r50_fpn_1x_rsdd.py` |
+| RSDD | Single-stage SOBB | `configs/s2anet_r50_fpn_1x_rsdd.py` |
+
+## Ablation Configurations
+
+- `configs/ablations/r01_gt_bce_ssdd.py` to `r07_consistency_ssdd.py`: Series R scorer ablation (Table I).
+- `configs/ablations/d01_shared_tower_ssdd.py` to `d06_swapped_ssdd.py`: Series D DSOF routing ablation (Table II).
+- `configs/ablations/a01_max_iou_ssdd.py` to `a06_occupancy_only_ssdd.py`: Series A assignment ablation (Table III).
+- `configs/repr/`: Series T representation transfer configs on RSDD (Table VII).
+
+## Commands
+
+```shell
+python tools/run_net.py --config-file projects/s2anet/configs/roitransformer_r50_fpn_1x_ssdd.py --seed 1 --no-resume
+python tools/run_net.py --config-file projects/s2anet/configs/roitransformer_r50_fpn_1x_ssdd.py --task test --checkpoint latest
+python results/reproduce_experiments.py --list
 ```
-### Testing
-```sh
-python run_net.py --config-file=configs/s2anet_r50_fpn_1x_dota.py --task=test
-```
-### Performance
-|    Models     | Dataset| Sub_Image_Size/Overlap |Train Aug | Test Aug | Optim | Lr schd | mAP    | Paper | Config     | Download   |
-| :-----------: | :-----: |:-----:|:-----:| :-----: | :-----:| :-----:| :----: |:--------:|:--------: | :--------: |
-| S2ANet-R50-FPN | DOTA1.0|1024/200| flip|-|  SGD   |   1x    | 74.11   | [arxiv](https://arxiv.org/abs/2008.09397)| [config](configs/s2anet_r50_fpn_1x_dota_bs2_steplr.py) | [model](https://cloud.tsinghua.edu.cn/d/918bcbf7a10a40fb8dee/files/?p=%2Fmodels%2Fs2anet_r50_fpn_1x_dota_bs2_steplr_3%2Fckpt_12.pkl&dl=1) |
-| S2ANet-R50-FPN | DOTA1.0| 1024/200| flip+ra90+bc|-|  SGD   |   1x    | 76.40   | [arxiv](https://arxiv.org/abs/2008.09397)| [config](configs/s2anet_r50_fpn_1x_dota_rotate_balance.py) | [model](https://cloud.tsinghua.edu.cn/d/918bcbf7a10a40fb8dee/files/?p=%2Fmodels%2Fs2anet_r50_fpn_1x_dota_rotate_balance%2Fckpt_12.pkl&dl=1) |
-| S2ANet-R50-FPN | DOTA1.0|1024/200| flip+ra90+bc+ms |ms|  SGD   |   1x    | 79.72   | [arxiv](https://arxiv.org/abs/2008.09397)| [config](configs/s2anet_r50_fpn_1x_dota_rotate_balance_ms.py) | [model](https://cloud.tsinghua.edu.cn/d/918bcbf7a10a40fb8dee/files/?p=%2Fmodels%2Fs2anet_r50_fpn_1x_dota_rotate_balance_ms%2Fckpt_12.pkl&dl=1) |
-| S2ANet-R101-FPN |DOTA1.0|1024/200|Flip|-|  SGD   |   1x    | 74.28   | [arxiv](https://arxiv.org/abs/2008.09397)| [config](configs/s2anet_r101_fpn_1x_dota_bs2.py) | [model](https://cloud.tsinghua.edu.cn/d/918bcbf7a10a40fb8dee/files/?p=%2Fmodels%2Fs2anet_r101_fpn_1x_dota_without_torch_pretrained%2Fckpt_12.pkl&dl=1) |

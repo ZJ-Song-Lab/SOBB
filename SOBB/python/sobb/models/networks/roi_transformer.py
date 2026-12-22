@@ -1,9 +1,11 @@
 import jittor as jt
+import copy
+import inspect
 import numpy as np
 import jittor.nn as nn
 from sobb.utils.registry import BOXES, MODELS, build_from_cfg, BACKBONES, HEADS, NECKS, ROI_EXTRACTORS
 from sobb.ops.bbox_transforms import bbox2roi, gt_mask_bp_obbs_list, roi2droi, choose_best_Rroi_batch, dbbox2roi, dbbox2result
-import copy
+from sobb.models.boxes.sobb_ops import dbbox_decode, sobbb_decode_both
 
 @MODELS.register_module()
 class RoITransformer(nn.Module):
@@ -30,14 +32,6 @@ class RoITransformer(nn.Module):
 
         self.train_cfg = train_cfg
         self.test_cfg = test_cfg
-
-        # S0-10: S_pred comes from the joint regression branch (t_w, t_h, t_s)
-        # of the first-stage SOBBHead, NOT from a separate auxiliary MLP.
-        # The bbox_head already predicts z_s as the 5th parameter of its
-        # 7-element output (dx, dy, dw, dh, z_s, s1, s2). We extract z_s
-        # from cls_score, bbox_pred = self.bbox_head(bbox_feats) and compute
-        # S_pred = 1 - sigmoid(z_s) for use in SALA assignment.
-        # No separate proposal_scale_predictor is needed.
 
     def execute_train(self, images, targets=None):
         self.backbone.train()
@@ -104,7 +98,6 @@ class RoITransformer(nn.Module):
         for name, value in loss_bbox.items():
             losses['s{}.{}'.format(0, name)] = (value)
 
-        #RoITransfomer
         pos_is_gts = [res.pos_is_gt for res in sampling_results]
         roi_labels = rbbox_targets[0]
 
@@ -112,125 +105,171 @@ class RoITransformer(nn.Module):
             rotated_proposal_list = self.bbox_head.refine_rbboxes(
                 roi2droi(rois), roi_labels, bbox_pred, pos_is_gts, image_meta
             )
-        
-        # assign gts and sample proposals (rbb assign)
-        bbox_assigner = build_from_cfg(self.train_cfg.rcnn[1].assigner, BOXES)
-        bbox_sampler = build_from_cfg(self.train_cfg.rcnn[1].sampler, BOXES)
-        num_imgs = images.shape[0]
-        if gt_bboxes_ignore is None:
-            gt_bboxes_ignore = [None for _ in range(num_imgs)]
 
-        # S0-10: Extract S_pred from the first-stage SOBBHead's joint
-        # regression output. bbox_pred[:, 4] is z_s (the 5th parameter),
-        # which is part of the (t_w, t_h, t_s) joint prediction branch.
-        # S_pred = 1 - sigmoid(z_s) provides a gradient-flowing learned
-        # scale for SALA proposal assignment.
-        if bbox_pred.shape[0] > 0:
-            # bbox_pred is [N, 7] (dx, dy, dw, dh, z_s, s1, s2)
-            # when reg_class_agnostic, or [N, 7*num_classes] otherwise.
-            # For the agnostic case, z_s is column 4.
-            if bbox_pred.shape[1] >= 7:
-                z_s_proposal = bbox_pred[:, 4]
-            else:
-                z_s_proposal = jt.zeros(bbox_pred.shape[0])
-            _t_s = jt.clamp(jt.sigmoid(z_s_proposal), 1e-6, 1.0 - 1e-6)
-            pred_s_all = (1.0 - _t_s).detach()
-        else:
-            pred_s_all = None
-            z_s_proposal = None
+        rcnn_cfg = self.train_cfg.rcnn[1]
+        bbox_assigner = build_from_cfg(rcnn_cfg.assigner, BOXES)
+        bbox_sampler = build_from_cfg(rcnn_cfg.sampler, BOXES)
+        assign_params = inspect.signature(bbox_assigner.assign).parameters
+        need_prediction = ('pred_s' in assign_params) or ('pred_boxes' in assign_params)
+        pred_s_per_image = [None] * len(rotated_proposal_list)
+        pred_boxes_per_image = [None] * len(rotated_proposal_list)
 
-        # Track per-image proposal offsets for indexing pred_s_all
-        _prop_counts = [res.bboxes.shape[0] for res in sampling_results]
-        _prop_offsets = [0]
-        for _c in _prop_counts:
-            _prop_offsets.append(_prop_offsets[-1] + _c)
-
-        # Save first-stage sampling results for scale loss computation;
-        # sampling_results will be reassigned below for second-stage.
-        _rpn_sampling_results = sampling_results
+        if (need_prediction and len(rotated_proposal_list) > 0 and
+                getattr(self.rbbox_head, 'use_scorer', False)):
+            rrois_all = dbbox2roi(rotated_proposal_list)
+            rrois_all_feat = rrois_all.clone()
+            rrois_all_feat[:, 3] *= self.rbbox_roi_extractor.w_enlarge
+            rrois_all_feat[:, 4] *= self.rbbox_roi_extractor.h_enlarge
+            with jt.no_grad():
+                feats_all = self.rbbox_roi_extractor(
+                    features[:self.rbbox_roi_extractor.num_inputs], rrois_all_feat)
+                _, pred_all = self.rbbox_head(feats_all, rrois_all)
+            num_cls = getattr(self.rbbox_head, 'num_classes', 1)
+            offset = 0
+            for img_idx, proposal in enumerate(rotated_proposal_list):
+                n = proposal.shape[0]
+                if n == 0:
+                    continue
+                pred_i = pred_all[offset:offset + n]
+                if (not getattr(self.rbbox_head, 'reg_class_agnostic', True) and
+                        pred_i.shape[1] == 7 * num_cls):
+                    fg_idx = 1 if num_cls > 1 else 0
+                    pred_fg = pred_i[:, fg_idx * 7:(fg_idx + 1) * 7]
+                else:
+                    pred_fg = pred_i[:, :7]
+                t_s = jt.clamp(jt.sigmoid(pred_fg[:, 4]), 1e-6, 1.0 - 1e-6)
+                pred_s_per_image[img_idx] = (1.0 - t_s).detach()
+                pred_boxes_per_image[img_idx] = dbbox_decode(
+                    proposal, pred_fg,
+                    means=list(self.rbbox_head.bbox_coder.means),
+                    stds=list(self.rbbox_head.bbox_coder.stds)).detach()
+                offset += n
 
         sampling_results = []
-        for _img_idx, (rotated_proposal, gt_obb, gt_bbox_ignore, gt_label) in enumerate(zip(rotated_proposal_list, gt_obbs, gt_bboxes_ignore, gt_labels)):
+        for img_idx, (rotated_proposal, gt_obb, gt_bbox_ignore, gt_label) in enumerate(
+                zip(rotated_proposal_list, gt_obbs, gt_bboxes_ignore, gt_labels)):
             gt_obbs_best_roi = jt.array(choose_best_Rroi_batch(gt_obb))
-            num_level_bboxes = [rotated_proposal.shape[0]]
-            # Learned S_pred (paper Eq. 8): 1 - sigmoid(z_s)
-            if rotated_proposal.shape[0] > 0 and pred_s_all is not None:
-                _start = _prop_offsets[_img_idx]
-                _end = _prop_offsets[_img_idx + 1]
-                pred_s = pred_s_all[_start:_end]
+            assign_kwargs = {}
+            if 'pred_s' in assign_params and pred_s_per_image[img_idx] is not None:
+                assign_kwargs['pred_s'] = pred_s_per_image[img_idx]
+            if 'pred_boxes' in assign_params and pred_boxes_per_image[img_idx] is not None:
+                assign_kwargs['pred_boxes'] = pred_boxes_per_image[img_idx]
+            if 'num_level_bboxes' in assign_params:
+                assign_result = bbox_assigner.assign(
+                    rotated_proposal, [rotated_proposal.shape[0]], gt_obbs_best_roi,
+                    gt_bbox_ignore, gt_label, **assign_kwargs)
             else:
-                pred_s = None
-            assign_result = bbox_assigner.assign(
-                rotated_proposal, num_level_bboxes, gt_obbs_best_roi,
-                gt_bbox_ignore, gt_label, pred_s=pred_s
-            )
+                assign_result = bbox_assigner.assign(
+                    rotated_proposal, gt_obbs_best_roi, gt_bbox_ignore, gt_label,
+                    **assign_kwargs)
             sampling_result = bbox_sampler.sample(
-                assign_result, rotated_proposal, gt_obbs_best_roi, gt_label
-            )
+                assign_result, rotated_proposal, gt_obbs_best_roi, gt_label)
             sampling_results.append(sampling_result)
 
-        # S0-10: Scale prediction loss using z_s from the joint regression
-        # branch. z_s_proposal comes from bbox_pred[:, 4], which is the
-        # t_s parameter jointly predicted with (t_w, t_h) in the first-stage
-        # SOBBHead. This provides a gradient signal to the regression branch
-        # to learn S_pred, matching the paper's description of S_pred coming
-        # from the joint (t_w, t_h, t_s) prediction.
-        if z_s_proposal is not None and z_s_proposal.shape[0] > 0:
-            _pos_mask = jt.zeros((z_s_proposal.shape[0],), dtype=jt.bool)
-            _pos_idx = 0
-            for _res in _rpn_sampling_results:
-                _n_pos = _res.pos_bboxes.shape[0]
-                _n_total = _res.bboxes.shape[0]
-                if _n_pos > 0:
-                    _pos_mask[_pos_idx:_pos_idx + _n_pos] = True
-                _pos_idx += _n_total
-            if _pos_mask.any():
-                _z_s_pos = z_s_proposal[_pos_mask]
-                # Target: geometric S of the matched GT OBB.
-                # pos_gt_bboxes is HBB (4 cols), so we index gt_obbs via
-                # pos_assigned_gt_inds to get OBB (x, y, w, h, angle).
-                _all_pos_gt_list = []
-                for _img_idx, _res in enumerate(_rpn_sampling_results):
-                    if _res.pos_assigned_gt_inds.numel() > 0:
-                        _gt_obbs_img = gt_obbs[_img_idx]
-                        _all_pos_gt_list.append(
-                            _gt_obbs_img[_res.pos_assigned_gt_inds, :])
-                if len(_all_pos_gt_list) > 0:
-                    _all_pos_gt = jt.concat(_all_pos_gt_list, dim=0)
-                else:
-                    _all_pos_gt = None
-                if _all_pos_gt is not None and _all_pos_gt.shape[0] > 0:
-                    _pw = _all_pos_gt[:, 2]
-                    _ph = _all_pos_gt[:, 3]
-                    _pa = _all_pos_gt[:, 4]
-                    _cos = jt.abs(jt.cos(_pa))
-                    _sin = jt.abs(jt.sin(_pa))
-                    _ow = _pw * _cos + _ph * _sin
-                    _oh = _pw * _sin + _ph * _cos
-                    _oa = jt.maximum(_ow * _oh, jt.array(1e-8))
-                    _obb_a = _pw * _ph
-                    _s_gt = jt.clamp(1.0 - _obb_a / _oa, 0.0, 1.0 - 1e-6).detach()
-                    _t_gt = (1.0 - _s_gt).clamp(1e-6, 1.0 - 1e-6)
-                    _z_gt = jt.log(_t_gt / (1.0 - _t_gt))
-                    losses['loss_proposal_scale'] = jt.smooth_l1_loss(
-                        _z_s_pos, _z_gt, reduction='mean') * 0.1
-
-        # (batch_ind, x_ctr, y_ctr, w, h, angle)
         rrois = dbbox2roi([res.bboxes for res in sampling_results])
-
-        # feat enlarge
-        # rrois[:, 3] = rrois[:, 3] * 1.2
-        # rrois[:, 4] = rrois[:, 4] * 1.4
-        rrois[:, 3] = rrois[:, 3] * self.rbbox_roi_extractor.w_enlarge
-        rrois[:, 4] = rrois[:, 4] * self.rbbox_roi_extractor.h_enlarge
-        rbbox_feats = self.rbbox_roi_extractor(features[:self.rbbox_roi_extractor.num_inputs], rrois)
+        rrois_feat = rrois.clone()
+        rrois_feat[:, 3] *= self.rbbox_roi_extractor.w_enlarge
+        rrois_feat[:, 4] *= self.rbbox_roi_extractor.h_enlarge
+        rbbox_feats = self.rbbox_roi_extractor(
+            features[:self.rbbox_roi_extractor.num_inputs], rrois_feat)
         cls_score, rbbox_pred = self.rbbox_head(rbbox_feats, rrois)
         rbbox_targets = self.rbbox_head.get_target_rbbox(
-            sampling_results, gt_obbs, gt_labels, self.train_cfg.rcnn[1])
-        loss_rbbox = self.rbbox_head.loss(cls_score, rbbox_pred, *rbbox_targets)
+            sampling_results, gt_obbs, gt_labels, rcnn_cfg)
+
+        paired = None
+        if self.rbbox_head.lambda_cons > 0 and hasattr(self.rbbox_head, 'candidate_scorer_fc'):
+            paired = self._paired_consistency_inputs(
+                features, rrois, rbbox_pred, rbbox_targets[0])
+        loss_rbbox = self.rbbox_head.loss(
+            cls_score, rbbox_pred, *rbbox_targets, paired=paired)
         for name, value in loss_rbbox.items():
-            losses['s{}.{}'.format(1, name)] = (value)
+            losses['s{}.{}'.format(1, name)] = value
         return losses
+
+    def _paired_consistency_inputs(self, features, rrois, rbbox_pred, labels):
+        """Build the weakly perturbed view for candidate-set consistency (Eq. 30)."""
+        pos_inds = labels > 0
+        if not pos_inds.any():
+            return None
+        rrois_pos = rrois[pos_inds]
+        n_pos = rrois_pos.shape[0]
+        num_cls = getattr(self.rbbox_head, 'num_classes', 1)
+
+        def _select_label_group(pred, lab):
+            if (not getattr(self.rbbox_head, 'reg_class_agnostic', True) and
+                    pred.shape[1] == 7 * num_cls):
+                cls_ids = jt.arange(num_cls).reshape(1, num_cls)
+                mask = (lab.reshape(-1, 1) == cls_ids).float()
+                grouped = pred.reshape(pred.shape[0], num_cls, 7) * mask.unsqueeze(2)
+                return grouped.sum(dim=1)
+            return pred[:, :7]
+
+        # Draw one perturbation per positive RoI: rotation, translation, or gamma.
+        u = jt.rand((n_pos,))
+        kind = jt.floor(u * 3.0).int()
+        is_rot = (kind == 0).float()
+        is_trans = (kind == 1).float()
+        is_gamma = (kind == 2).float()
+        rot = (jt.rand((n_pos,)) - 0.5) * (2.0 * np.pi / 60.0) * is_rot
+        trans = (jt.rand((n_pos, 2)) - 0.5) * 4.0 * is_trans.unsqueeze(1)
+
+        rrois_pert = rrois_pos.clone()
+        rrois_pert[:, 1] = rrois_pert[:, 1] + trans[:, 0]
+        rrois_pert[:, 2] = rrois_pert[:, 2] + trans[:, 1]
+        rrois_pert[:, 5] = rrois_pert[:, 5] + rot
+
+        rrois_pert_feat = rrois_pert.clone()
+        rrois_pert_feat[:, 3] *= self.rbbox_roi_extractor.w_enlarge
+        rrois_pert_feat[:, 4] *= self.rbbox_roi_extractor.h_enlarge
+        feats_pert = self.rbbox_roi_extractor(
+            features[:self.rbbox_roi_extractor.num_inputs], rrois_pert_feat)
+
+        # Gamma(shape=100, scale=0.01) noise with unit mean for the photometric case.
+        z = jt.randn(feats_pert.shape)
+        k = 100.0
+        gamma_noise = jt.maximum(
+            1.0 - 1.0 / (9.0 * k) + z / (3.0 * np.sqrt(k)), 1e-3).pow(3.0)
+        gamma_mask = is_gamma.reshape(n_pos, 1, 1, 1)
+        feats_pert = feats_pert * (1.0 - gamma_mask + gamma_mask * gamma_noise)
+
+        _, pred_pert = self.rbbox_head(feats_pert, rrois_pert)
+        pred_pert = _select_label_group(pred_pert, labels[pos_inds])
+        pert_logits = pred_pert[:, 5:7]
+
+        ax = rrois_pos[:, 1]
+        ay = rrois_pos[:, 2]
+        aw = rrois_pert[:, 3]
+        ah = rrois_pert[:, 4]
+        aa = rrois_pert[:, 5]
+        cos_a = jt.abs(jt.cos(aa))
+        sin_a = jt.abs(jt.sin(aa))
+        hbb_pert = jt.stack([
+            rrois_pert[:, 1], rrois_pert[:, 2],
+            aw * cos_a + ah * sin_a, aw * sin_a + ah * cos_a], dim=1)
+        cand1_p, cand2_p = sobbb_decode_both(
+            hbb_pert, pred_pert,
+            means=list(self.rbbox_head.bbox_coder.means),
+            stds=list(self.rbbox_head.bbox_coder.stds))
+
+        # Inverse geometric transform T^{-1} on predicted candidates.
+        neg_rot = -rot
+        cos_r = jt.cos(neg_rot)
+        sin_r = jt.sin(neg_rot)
+        for cand in (cand1_p, cand2_p):
+            vx = cand[:, 0] - ax
+            vy = cand[:, 1] - ay
+            cand[:, 0] = cand[:, 0] - trans[:, 0]
+            cand[:, 1] = cand[:, 1] - trans[:, 1]
+            rvx = vx * cos_r - vy * sin_r
+            rvy = vx * sin_r + vy * cos_r
+            cand[:, 0] = (ax + rvx) * is_rot + cand[:, 0] * (1.0 - is_rot)
+            cand[:, 1] = (ay + rvy) * is_rot + cand[:, 1] * (1.0 - is_rot)
+            cand[:, 4] = cand[:, 4] + neg_rot
+        return {
+            'logits': pert_logits,
+            'cand1': cand1_p.detach(),
+            'cand2': cand2_p.detach(),
+        }
 
     def execute_test(self, images, targets=None, rescale=False):
         '''
@@ -276,7 +315,7 @@ class RoITransformer(nn.Module):
         rrois_enlarge[:, 4] = rrois_enlarge[:, 4] * self.rbbox_roi_extractor.h_enlarge
         rbbox_feats = self.rbbox_roi_extractor(
             x[:len(self.rbbox_roi_extractor.featmap_strides)], rrois_enlarge)
-        rcls_score, rbbox_pred = self.rbbox_head(rbbox_feats, rrois_enlarge)
+        rcls_score, rbbox_pred = self.rbbox_head(rbbox_feats, rrois)
         det_rbboxes, det_labels = self.rbbox_head.get_bboxes(
             rrois,
             rcls_score,

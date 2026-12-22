@@ -277,7 +277,7 @@ class MaxIoUAssignerRbbox(MaxIoUAssigner):
 class ATSSAssignerRbbox():
     def __init__(self,
                  topk,
-                 iou_calculator=dict(type='RBboxOverlaps2D'),
+                 iou_calculator=dict(type='BboxOverlaps2D_rotated'),
                  assigned_labels_filled=0,
                  ):
         self.topk = topk
@@ -394,76 +394,63 @@ _sala_current_epoch = 10 ** 9
 
 
 def set_sala_epoch(epoch):
-    """Set the current training epoch for the SALA beta warmup.
-
-    Call this once per epoch (e.g. from the runner) so that freshly built
-    SALAAssigner instances apply the correct beta warmup value. When this
-    is never called the default epoch is large, i.e. beta = beta_max.
-    """
+    """Set the training epoch used by the SALA warm-up schedule."""
     global _sala_current_epoch
     _sala_current_epoch = int(epoch)
 
 
 @BOXES.register_module()
 class SALAAssigner():
-    """Shape-Assisted Label Assignment (SALA) strategy.
+    """Shape-Assisted Label Assignment (SALA) (Eqs. 32-36).
 
-    SALA follows ATSS-style center-distance candidate collection but replaces
-    the IoU-only quality statistic with an occupancy-assisted matching score
-
-        Q = IoU^alpha * C_S^beta,   C_S = clip(1 - |S_pred - S_gt|, 0, 1),
-
-    with the adaptive threshold T = mu_Q + sigma_Q. Positive candidates must
-    additionally have their centers inside the corresponding ground-truth box.
-
-    The Empty Area Ratio S is the shape-occupancy descriptor. It is NOT
-    rotation-invariant and is not used as a standalone matching criterion; it
-    supplements rather than replaces IoU. S_gt is computed from the annotated
-    OBB geometry, while S_pred comes from the decoded candidate (the scale
-    branch output t_s_hat, with S_pred = 1 - t_s_hat). Because the matching
-    quality is used only for label assignment, the assignment stage is detached
-    so that no gradient flows through Q (avoids circular optimization between
-    prediction generation and supervision).
-
-    A warmup schedule ramps beta from 0 to beta_max over epochs 5-10
-    (beta(e) = 0 for e < 5; beta_max*(e-5)/5 for 5 <= e < 10; beta_max for
-    e >= 10), since early decoded boxes are unreliable. Call set_epoch(epoch)
-    each epoch to apply it; alpha = 1 and k = 9 are the frozen values.
-
-    Args:
-        topk (int): Number of candidates per level (paper: k = 9).
-        alpha (float): Power of IoU in Q (paper: alpha = 1).
-        beta (float): Power of occupancy consistency in Q (paper: beta_max = 1).
-        iou_calculator (dict): Config for the iou calculator.
+    ATSS-style center-distance collection is retained. The post-collection
+    quality is Q = IoU^alpha * C_S^beta with C_S = clip(1 - |S_pred - S_gt|, 0, 1)
+    and adaptive threshold T = mu_Q + sigma_Q. When decoded candidate boxes are
+    supplied, their overlap with the ground truth and their centers are used for
+    the quality statistic and the inside-GT check; otherwise the anchor boxes are
+    used. alpha = 1, beta_max = 1, k = 9, and a 5-epoch warm-up starting at
+    epoch 5 are the default configuration.
     """
+
     def __init__(self,
                  topk,
                  alpha=1.0,
                  beta=1.0,
-                 iou_calculator=dict(type='RBboxOverlaps2D'),
+                 warmup=True,
+                 warmup_start=5,
+                 warmup_epochs=5,
+                 iou_calculator=dict(type='BboxOverlaps2D_rotated'),
                  assigned_labels_filled=0):
         self.topk = topk
         self.alpha = alpha
-        self.beta = beta
         self.beta_max = beta
+        self.warmup = warmup
+        self.warmup_start = int(warmup_start)
+        self.warmup_epochs = int(warmup_epochs)
         self.iou_calculator = build_from_cfg(iou_calculator, BOXES)
         self.assigned_labels_filled = assigned_labels_filled
         self._epoch = _sala_current_epoch
+        self._auto_epoch = True
+        self.beta = beta
         self._apply_warmup()
 
+    def _beta_at_epoch(self, epoch):
+        if not self.warmup:
+            return self.beta_max
+        e = int(epoch)
+        start = self.warmup_start
+        if e < start:
+            return 0.0
+        if e < start + self.warmup_epochs:
+            return self.beta_max * float(e - start) / float(max(self.warmup_epochs, 1))
+        return self.beta_max
+
     def _apply_warmup(self):
-        """Apply the beta warmup schedule (Eq. sala_warmup)."""
-        e = self._epoch
-        if e < 5:
-            self.beta = 0.0
-        elif e < 10:
-            self.beta = self.beta_max * float(e - 5) / 5.0
-        else:
-            self.beta = self.beta_max
+        self.beta = self._beta_at_epoch(self._epoch)
 
     def set_epoch(self, epoch):
-        """Set the current epoch and apply the beta warmup schedule."""
         self._epoch = int(epoch)
+        self._auto_epoch = False
         self._apply_warmup()
 
     @staticmethod
@@ -486,52 +473,46 @@ class SALAAssigner():
         return jt.clamp(S, 0.0, 1.0 - 1e-6)
 
     def assign(self, bboxes, num_level_bboxes, gt_bboxes, gt_bboxes_ignore=None,
-               gt_labels=None, pred_s=None):
-        """Assign gt to bboxes using the SALA strategy.
+               gt_labels=None, pred_s=None, pred_boxes=None):
+        """Assign ground-truth objects to anchors or proposals.
 
-        Args:
-            bboxes (jt.Var): Anchors/proposals, shape (N, 5) [x, y, w, h, a].
-            num_level_bboxes (list[int]): Number of bboxes per feature level.
-            gt_bboxes (jt.Var): Ground truth boxes, shape (K, 5) [x, y, w, h, a].
-            gt_bboxes_ignore: ignored (kept for API compatibility).
-            gt_labels (jt.Var): GT labels, shape (K,).
-            pred_s (jt.Var, optional): Detached predicted Empty Area Ratio of
-                the decoded candidates, shape (N,). When None, a geometric
-                S_pred derived from each candidate box is used as a fallback.
+        bboxes: [N, 5] anchors/proposals (x, y, w, h, angle).
+        num_level_bboxes: number of bboxes per feature level.
+        gt_bboxes: [K, 5] ground-truth OBBs.
+        pred_s: [N] detached predicted Empty Area Ratio S_pred.
+        pred_boxes: [N, 5] decoded candidate OBBs from the current forward pass.
         """
         if bboxes.shape[0] == 0 or gt_bboxes.shape[0] == 0:
             raise ValueError('No gt or bboxes')
+        if self.warmup and getattr(self, '_auto_epoch', False):
+            self.beta = self._beta_at_epoch(_sala_current_epoch)
 
         num_gt, num_bboxes = gt_bboxes.shape[0], bboxes.shape[0]
         assigned_gt_inds = jt.full((num_bboxes,), 0).int()
 
-        # 1. Rotated IoU [N, K]
-        overlaps = self.iou_calculator(bboxes, gt_bboxes)
+        quality_boxes = pred_boxes.detach() if pred_boxes is not None else bboxes
+        overlaps = self.iou_calculator(quality_boxes[:, :5], gt_bboxes)
 
-        # 2. Occupancy consistency C_S = clip(1 - |S_pred - S_gt|, 0, 1)
-        #    S_gt: Empty Area Ratio of the annotated OBB (geometric, per GT).
-        #    S_pred: from the decoded candidate (paper) when pred_s is given,
-        #    otherwise the geometric empty-area ratio of the candidate box.
-        s_gt = self._empty_area_ratio(gt_bboxes)  # [K]
+        s_gt = self._empty_area_ratio(gt_bboxes)
         if pred_s is not None:
-            s_pred = jt.array(pred_s).detach()  # [N], detached: no gradient
+            s_pred = pred_s.detach() if hasattr(pred_s, 'detach') else jt.array(pred_s)
         else:
-            s_pred = self._empty_area_ratio(bboxes)  # [N]
+            s_pred = self._empty_area_ratio(quality_boxes[:, :5])
         c_s = (1.0 - jt.abs(s_pred.view(-1, 1) - s_gt.view(1, -1))).maximum(0.0)
-        c_s = jt.clamp(c_s, 0.0, 1.0)  # [N, K]
+        c_s = jt.clamp(c_s, 0.0, 1.0)
 
-        # 3. Matching quality Q = IoU^alpha * C_S^beta (detached for assignment)
-        if self.beta == 0:
+        if self.alpha == 0.0:
+            q_scores = c_s.pow(self.beta) if self.beta > 0.0 else jt.ones_like(c_s)
+        elif self.beta == 0.0:
             q_scores = overlaps.pow(self.alpha)
         else:
-            q_scores = (overlaps.pow(self.alpha) * c_s.pow(self.beta))
-        q_scores = q_scores.detach()  # [N, K]
+            q_scores = overlaps.pow(self.alpha) * c_s.pow(self.beta)
+        q_scores = q_scores.detach()
 
-        # 4. ATSS-style candidate collection by center distance
         gt_points = gt_bboxes[:, :2]
         bboxes_points = bboxes[:, :2]
         offsets = bboxes_points[:, None, :] - gt_points[None, :, :]
-        distances = offsets.sqr().sum(-1).sqrt()  # [N, K]
+        distances = offsets.sqr().sum(-1).sqrt()
 
         candidate_idxs = []
         start_idx = 0
@@ -541,7 +522,7 @@ class SALAAssigner():
             _, topk_idxs = dist_per_level.topk(self.topk, dim=0, largest=False)
             candidate_idxs.append(topk_idxs + start_idx)
             start_idx = end_idx
-        candidate_idxs = jt.concat(candidate_idxs, dim=0)  # [topk*L, K]
+        candidate_idxs = jt.concat(candidate_idxs, dim=0)
 
         # 5. Dynamic threshold T = mu_Q + sigma_Q within the candidate bag
         candidate_q = q_scores[candidate_idxs, jt.arange(num_gt)]
@@ -562,7 +543,8 @@ class SALAAssigner():
         # 6. Positive assignment: Q >= T AND center inside the GT box
         is_pos = candidate_q >= q_thr_per_gt[None, :]  # [topk*L, K]
 
-        inside_flag = points_in_rotated_boxes(bboxes_points, gt_bboxes)  # [N, K]
+        center_points = quality_boxes[:, :2] if pred_boxes is not None else bboxes_points
+        inside_flag = points_in_rotated_boxes(center_points, gt_bboxes)
         is_in_gts = inside_flag[candidate_idxs, jt.arange(num_gt)]
         is_pos = is_pos & is_in_gts
 

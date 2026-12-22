@@ -9,9 +9,6 @@ import os
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-# S0-test: Import the actual test function names from test_continuous_resize.
-# The previous version imported test_non_square_scale_factor which was
-# renamed to test_scale_factor_order, causing ImportError before any test ran.
 from test_continuous_resize import (
     test_empty_rbox,
     test_list_input,

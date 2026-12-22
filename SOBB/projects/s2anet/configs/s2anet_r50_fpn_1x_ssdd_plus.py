@@ -82,7 +82,7 @@ model = dict(
 dataset = dict(
     train=dict(
         type="SSDDDataset",
-        dataset_dir='/path/to/your/processed_SSDD_plus/train_800',
+        dataset_dir='/path/to/processed_SSDD_plus/train_800',
         transforms=[
             dict(
                 type="ContinuousResize",
@@ -110,7 +110,7 @@ dataset = dict(
     ),
     val=dict(
         type="SSDDDataset",
-        dataset_dir='/path/to/your/processed_SSDD_plus/val_800',
+        dataset_dir='/path/to/processed_SSDD_plus/val_800',
         transforms=[
             dict(
                 type="RotatedResize",
@@ -152,7 +152,6 @@ scheduler = dict(
 logger = dict(
     type="RunLogger")
 
-# when we the trained model from cshuan, image is rgb
 max_epoch = 120
 # eval_interval : epoch interval
 eval_interval = 1

@@ -29,7 +29,7 @@ def weighted_binary_cross_entropy(pred, label, weight, avg_factor=None):
         avg_factor = max(jt.sum(weight > 0).float().item(), 1.)
     return (nn.binary_cross_entropy_with_logits(
         pred, label.float(), weight.float(),
-        size_average=False)[None] / avg_factor).squeeze(0)          #squeeze(not sure)
+        size_average=False)[None] / avg_factor).squeeze(0)
 
 @LOSSES.register_module()
 class CrossEntropyLossForRcnn(nn.Module):
@@ -134,15 +134,11 @@ class CrossEntropyLoss(nn.Module):
         super(CrossEntropyLoss, self).__init__()
         self.reduction = reduction
         self.loss_weight = loss_weight
-        # S0-3: Accept use_sigmoid as an alias for use_bce so that configs
-        # using use_sigmoid=True (the mmdet convention) work correctly.
-        # If both are specified, use_sigmoid takes precedence.
+        # use_sigmoid is an alias for use_bce.
         if use_sigmoid is not None:
             self.use_bce = use_sigmoid
         else:
             self.use_bce = use_bce
-        # Expose use_sigmoid as an attribute for downstream code that
-        # checks self.loss_cls.use_sigmoid
         self.use_sigmoid = self.use_bce
 
     def execute(self,

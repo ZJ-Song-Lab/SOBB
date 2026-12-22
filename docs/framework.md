@@ -1,50 +1,56 @@
 # SOBB Framework
-## 1. Config
-It has two part: config & constant, config is the global args,please refer to [config.md](config.md) for details. Constant includes some classnames.
 
-## 2. Ops
-This section includes some useful ops with CUDA & C++.
+## Repository Structure
 
-There are:
-1. rotated box iou:```box_iou_rotated.py```
-2. deformable convolution: ```dcn_v1.py```,```dcn_v2.py```
-3. roi transformers: ```bbox_transformer.py```
-4. feature refine module: ```fr.py```, which is used in r3det
-5. nms for polygons,rotated boxes,and horizontal boxes:```nms.py```,```nms_poly.py```,```nms_rotated```
-6. ActiveRotatingFilter: ```orn.py```,which is used in s2anet
-7. position sensitive roi align: ```psroi_align.py```
-8. roi align & roi pooling: ```roi_align.py```,```roi_pool.py```
-9. roi align for rotated boxes: ```roi_align_rotated.py```, which is used in gliding
+```text
+SOBB/
+├── docs/                          Documentation and figures
+│   └── images/                    Figures 1–11
+└── SOBB/
+    ├── configs/preprocess/        SSDD, SSDD+, and RSDD preprocessing configs
+    ├── python/sobb/               JDet/Jittor implementation
+    │   ├── config/                Configuration loader
+    │   ├── data/                  Datasets, transforms, and preprocessing
+    │   ├── models/
+    │   │   ├── boxes/             SOBB geometry, coders, assigners, anchor targets
+    │   │   ├── losses/            SmoothL1, GWD, KFIoU, and classification losses
+    │   │   ├── networks/          S2ANet and RoI Transformer pipelines
+    │   │   ├── roi_heads/         S2ANetHead, SOBBHead, and bbox heads
+    │   │   └── utils/             DSOF and candidate scorers
+    │   ├── ops/                   Bounding-box transforms
+    │   └── runner/                Training, validation, and testing
+    ├── projects/s2anet/configs/   Main, ablation, and representation configs
+    ├── results/                   Result tables, manifest, and command catalog
+    ├── tests/                     Unit and integration tests
+    └── tools/                     Training, testing, preprocessing, and evaluation
+```
 
-**Notice**:
-1. The format of rotated box is [x_center,y_center,width,height,angle].
-2. The format of polygons is [x1,y1,x2,y2,x3,y3,x4,y4].
-3. The format of horizontal box is [x1,y1,x2,y2].
+## Core Modules
 
-## 3. data
-### dataset
-In this module, we provide dataset for COCO format, yolo format,dota format and custom format(which is like mmdet).
+| Module | File | Function |
+|---|---|---|
+| Analytic geometry | `python/sobb/models/boxes/sobb_ops.py` | Encoding, two-candidate decoding, occupancy ratio, risk-aware scoring losses, consistency loss |
+| DSOF and scorers | `python/sobb/models/utils/dsof.py` | DSOF routing modes and shared candidate scorers for single-stage and two-stage heads |
+| SALA | `python/sobb/models/boxes/assigner.py` | Decoded-candidate quality, occupancy consistency, adaptive threshold, beta warm-up |
+| Anchor targets | `python/sobb/models/boxes/anchor_target.py` | Single-stage target construction with predicted boxes and detached occupancy prediction |
+| Two-stage head | `python/sobb/models/roi_heads/sobb_head.py` | 7-parameter regression, risk-aware scorer loss, paired-view consistency |
+| Single-stage head | `python/sobb/models/roi_heads/s2anet_head.py` | Feature alignment, DSOF routing, SOBB decoding, risk-aware scorer loss |
+| Two-stage pipeline | `python/sobb/models/networks/roi_transformer.py` | RRoI learner, SALA proposal assignment, SOBB refinement head |
+| Single-stage pipeline | `python/sobb/models/networks/s2anet.py` | Feature alignment and oriented detection head |
 
-In transforms, we provide Flip,Rotate,Resize,etc,for horizontal and oriented boxes, more transformation operators are coming soon.
+## Configuration Families
 
-**Notice**
-1. In Transform & Dataset, ```rboxes``` is for rotated box, ```hboxes & bboxes``` is for horizontal boxes, ```polys``` is for polygons.
-2. In dataset, ```filter_empty_gt=True``` means that we will remove the image without targets, otherwise, when we meet image without targets, we will randomly choose another image.
-3. In dataset, ```balance_category=True``` means that we will balance the number of images for that the number of each category targets is close, by repeating some images. 
-### devkits
-In this module, we provide the code of preprocess,evaluation and merge devkits. 
-Details are shown in [dota.md](dota.md)
+| Family | Directory | Tables |
+|---|---|---|
+| Main models | `projects/s2anet/configs/` | Tables XIII–XIV |
+| Scorer ablation R01–R07 | `projects/s2anet/configs/ablations/r*_ssdd.py` | Table I |
+| DSOF ablation D01–D06 | `projects/s2anet/configs/ablations/d*_ssdd.py` | Table II |
+| Assignment ablation A01–A06 | `projects/s2anet/configs/ablations/a*_ssdd.py` | Table III |
+| Representation transfer T01–T05 | `projects/s2anet/configs/repr/` | Table VII |
 
-## 4. models
+## Result Files
 
-## 5. optims
-### optimizer
-
-### lr_scheduler
-
-## 6. runner
-
-## 7. utils
-In ```general.py```, we 
-
-
+- `docs/results.md`: Tables I–XIV with experimental protocol.
+- `results/paper_results.json`: Structured table values.
+- `results/configuration_reuse_map.json`: Experiment IDs, configuration paths, and commands.
+- `results/MANIFEST.json`: SHA-256 checksums for result files.

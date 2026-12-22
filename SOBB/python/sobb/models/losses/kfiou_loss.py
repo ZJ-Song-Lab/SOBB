@@ -10,11 +10,7 @@ from ..registry import LOSSES
 
 @LOSSES.register_module()
 class KFIoULoss(nn.Module):
-    """KFIoU regression loss for 5-parameter OBB.
-
-    Models the OBB as a Gaussian and computes a Kalman-filter-style
-    IoU surrogate that is smooth and fully differentiable.
-    """
+    """KFIoU regression loss for 5-parameter OBB."""
 
     def __init__(self, loss_weight=1.0, mode='linear'):
         super(KFIoULoss, self).__init__()
@@ -35,7 +31,7 @@ class KFIoULoss(nn.Module):
         return mu, Sigma
 
     def _kf_iou(self, mu1, S1, mu2, S2):
-        """Kalman-filter IoU surrogate."""
+        """Gaussian covariance-intersection similarity."""
         diff = mu1 - mu2
         S_sum = S1 + S2
         S_sum_inv = jt.linalg.inv(S_sum + jt.eye(2) * 1e-6)

@@ -1,39 +1,33 @@
-﻿# Representation: KFIoU (Kalman Filter IoU loss)
-# Independent baseline: disables DSOF and SOBB scorer; converts OBB to
-# 2-D Gaussian and uses a Kalman-filter IoU surrogate as the regression
-# loss. Uses DeltaXYWHABBoxCoder + MaxIoUAssigner.
+﻿# Series T: Kalman Filter IoU regression.
 _base_ = "../s2anet_r50_fpn_1x_rsdd.py"
-
 model = dict(
     bbox_head=dict(
         loss_odm_bbox=dict(type='KFIoULoss', loss_weight=1.0, mode='linear'),
         train_cfg=dict(
             odm_cfg=dict(
                 use_dsof=False,
-                use_scorer=False,
                 use_sala=False,
+                consistency_mode='paired_view',
                 repr_mode='kfiou',
                 scorer_mode='none',
                 lambda_cons=0.0,
                 loss_cal_weight=0.0,
                 loss_pair_weight=0.0,
                 loss_margin_weight=0.0,
+                use_scorer=False,
                 assigner=dict(
-                    type='MaxIoUAssigner',
-                    pos_iou_thr=0.5,
-                    neg_iou_thr=0.4,
-                    min_pos_iou=0,
-                    ignore_iof_thr=-1,
+                    _cover_=True,
+                    type='ATSSAssignerRbbox',
+                    topk=9,
                     iou_calculator=dict(type='BboxOverlaps2D_rotated')),
                 bbox_coder=dict(
+                    _cover_=True,
                     type='DeltaXYWHABBoxCoder',
                     target_means=(0., 0., 0., 0., 0.),
-                    target_stds=(1., 1., 1., 1., 1.),
-                    clip_border=True),
+                    target_stds=(1., 1., 1., 1., 1.)),
                 allowed_border=-1,
                 pos_weight=-1,
-                debug=False,
-            )
+                debug=False)
         )
     )
 )

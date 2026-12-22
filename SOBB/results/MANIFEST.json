@@ -1,20 +1,20 @@
 {
-  "description": "SHA256 checksums for results directory (v10 audit phase 5). All result-data code replaced with reproducible training methods. No hardcoded metrics. Evaluation pipeline (test->evaluate->aggregate) fully connected.",
+  "description": "SHA-256 manifest for the results directory.",
   "files": {
     "SSDD_annotation_version_note.txt": "047eaacae4f15ff55ac6b976ea1b88873b8ce44602bd9f83fa9a7aa59de86769",
-    "configuration_reuse_map.json": "ee0ce5bdadd2384330f5ae1d0c0ab12b4cd400ad174d6b60a5893cae229a5278",
-    "reproduce_experiments.py": "717d9c9c0798cfc840111a0eeae4e7ec53faacdddb1141629323597a5f267b0b",
-    "scene_sensor_slice_map.json": "fbfda1ea1f8bac74b67bd98de4f2c0bbc05472e6e26d274d2b1c7ce4aad00b90",
-    "ssdd_scene_split_8160.csv": "9b4d4e1ade5bff3d48bd5508744e14c00fb677fa2641bee08ee5fbaef1d159d1",
-    "audit_scene_provenance.py": "pending-sha256-update"
+    "aggregate_seeds.py": "61c7fe156dae503977b7fcc72a2758ce140886691a05ea1c848914d470d3c52d",
+    "audit_scene_provenance.py": "56f08be0cf2c06eaab78e60406be0775b9d83a8b78841afdeb3c43886513d7eb",
+    "configuration_reuse_map.json": "d5b1c92e5a123e06506fc42b89c14c2007757fde9605c4bc5fd78ba7d8c6ddb6",
+    "paper_results.json": "03c41958f4c0f440c823e61ec01043797b9b26f6e8f59348613676fbd92b7c25",
+    "reproduce_experiments.py": "12270e3cefb3ca5061249646e17713c8a25b082ab74115eb5e6dee486b8cff7b",
+    "scene_sensor_slice_map.json": "6b9a1f333007ddac5471f869c32c268d207ffd1d3ba25ed729376883a68a5be8",
+    "ssdd_scene_split_8160.csv": "9b4d4e1ade5bff3d48bd5508744e14c00fb677fa2641bee08ee5fbaef1d159d1"
   },
   "metadata": {
-    "paper_sha256": "135A8D28A8D8CB7974DD685F3863C4B23CE63F323AF479F40F15252C2287BE45",
-    "paper_file": "SOBB_revised_cox.tex",
-    "generation_tool": "patch_v10_phase5.py",
-    "newline_rule": "LF (Unix-style) for all CSV/JSON files",
+    "paper_sha256": "A8BCBF5F7671033130398327110FE14B78093BEB6F568FFA2D405F748CACDDA6",
+    "paper_file": "01_Manuscript_Clean.pdf",
     "checksum_algorithm": "SHA-256",
-    "phase": "5",
-    "notes": "Pre-computed experimental result CSV files have been removed. They are replaced by results/reproduce_experiments.py, which provides training commands to reproduce all paper experiments. configuration_reuse_map.json now maps experiment IDs to config files and training commands only -- no expected metric values. Structural metadata files (scene_sensor_slice_map.json, ssdd_scene_split_8160.csv, SSDD_annotation_version_note.txt) are retained as they contain no experimental results. audit_scene_provenance.py added for C6 scene provenance verification."
+    "result_tables": "paper_results.json",
+    "result_document": "../docs/results.md"
   }
 }

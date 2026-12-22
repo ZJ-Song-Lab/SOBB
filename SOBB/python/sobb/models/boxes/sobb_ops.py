@@ -23,23 +23,16 @@ def _candidate_geometry(x, y, W, H):
 
 
 def sobb_decode(hbb, sobb_deltas, means=[0., 0., 0., 0.], stds=[1., 1., 1., 1.]):
-    """
-    Decode SOBB parameter vector to OBB.
+    """Decode a 7-parameter SOBB vector into the selected OBB.
 
-    The 7-parameter vector is (dx, dy, dw, dh, z_s, s1, s2).
-    The first four follow the standard R-CNN delta protocol (means/stds applied).
-    z_s is an unconstrained logit decoded via t_s = clip(sigmoid(z_s), eps, 1-eps),
-    giving S = 1 - t_s in [0, 1). s1, s2 are raw candidate-quality logits.
+    The vector is (dx, dy, dw, dh, z_s, s1, s2). The outer HBB follows the
+    standard R-CNN delta protocol. The occupancy target is decoded as
+    t_s = clip(sigmoid(z_s), eps, 1 - eps) with S = 1 - t_s. Candidate k with
+    the larger logit is selected (Eq. 12).
 
-    Parameters
-    ----------
-    hbb : [N, 4] (x_ctr, y_ctr, w, h) - anchors or proposals HBB
-    sobb_deltas : [N, 7] (dx, dy, dw, dh, z_s, s1, s2)
-    means, stds : length-4 vectors for HBB delta denormalization only
-
-    Returns
-    -------
-    obb : [N, 5] (x_ctr, y_ctr, w, h, angle)
+    hbb: [N, 4] (x_ctr, y_ctr, w, h)
+    sobb_deltas: [N, 7]
+    Returns obb: [N, 5] (x_ctr, y_ctr, w, h, angle)
     """
     if sobb_deltas.shape[0] == 0:
         return jt.zeros((0, 5))
@@ -104,8 +97,8 @@ def sobb_decode(hbb, sobb_deltas, means=[0., 0., 0., 0.], stds=[1., 1., 1., 1.])
     obb_w1, obb_h1, angle1 = _candidate_geometry(x1, y1, gw, gh)
     obb_w2, obb_h2, angle2 = _candidate_geometry(x2, y2, gw, gh)
 
-    # Selection based on s1, s2 scores (Eq. final_selection)
-    mask = (s1 > s2).float()
+    # Selection based on the candidate logits (Eq. 12)
+    mask = (s1 >= s2).float()
     obb_w = mask * obb_w1 + (1 - mask) * obb_w2
     obb_h = mask * obb_h1 + (1 - mask) * obb_h2
     angle = mask * angle1 + (1 - mask) * angle2
@@ -113,24 +106,16 @@ def sobb_decode(hbb, sobb_deltas, means=[0., 0., 0., 0.], stds=[1., 1., 1., 1.])
     return jt.stack([gx, gy, obb_w, obb_h, angle], dim=1)
 
 def sobb_encode(hbb, obb, means=[0., 0., 0., 0.], stds=[1., 1., 1., 1.]):
-    """
-    Encode GT OBB to SOBB parameter vector relative to HBB.
+    """Encode a ground-truth OBB as a 7-parameter SOBB target.
 
-    The HBB deltas (dx, dy, dw, dh) follow the standard R-CNN protocol and are
-    normalized by means/stds (length-4). The shape target is the occupancy ratio
-    t_s = 1 - S in (0, 1], NOT a log-space encoding. The candidate scores
-    (s1, s2) are the raw IoU values t_sk = IoU(P_k, G) in [0, 1], used directly
-    as detached BCE targets (not normalized to sum to one).
+    The HBB deltas (dx, dy, dw, dh) follow the standard R-CNN protocol and
+    are normalized by means and stds. The occupancy target is
+    t_s = Area(OBB) / Area(HBB) in (0, 1]. The two quality targets are
+    q_k = IoU(P_k, G) in [0, 1] (Eq. 23).
 
-    Parameters
-    ----------
-    hbb : [N, 4] (x_ctr, y_ctr, w, h) - anchors or proposals
-    obb : [N, 5] (x_ctr, y_ctr, w, h, angle) - GT OBB
-    means, stds : length-4 vectors for HBB delta normalization only
-
-    Returns
-    -------
-    deltas : [N, 7] (dx, dy, dw, dh, t_s, s1, s2)
+    hbb: [N, 4] (x_ctr, y_ctr, w, h)
+    obb: [N, 5] (x_ctr, y_ctr, w, h, angle)
+    Returns deltas: [N, 7] (dx, dy, dw, dh, t_s, q1, q2)
     """
     if obb.shape[0] == 0:
         return jt.zeros((0, 7))
@@ -284,21 +269,16 @@ def dbbox_decode(anchors, sobb_deltas, means=(0., 0., 0., 0.), stds=(1., 1., 1.,
 
 
 
-def sobbb_decode_both(hbb, sobb_deltas, means=[0., 0., 0., 0.], stds=[1., 1., 1., 1.]):
-    """Decode BOTH candidate OBBs without selection.
+def sobbb_decode_both(hbb, sobb_deltas, means=[0., 0., 0., 0.], stds=[1., 1., 1., 1.],
+                      occupancy_is_logit=True):
+    """Decode both analytic candidate OBBs without selection (Eqs. 5 and 22).
 
-    Like :func:`sobb_decode` but returns both analytic candidates instead of
-    selecting one via s1/s2.  Used by the risk-aware pairwise scoring loss.
-
-    Parameters
-    ----------
-    hbb : [N, 4] (x_ctr, y_ctr, w, h)
-    sobb_deltas : [N, >=5] (only first 5 used: dx, dy, dw, dh, z_s)
-    means, stds : length-4 vectors for HBB delta denormalization
-
-    Returns
-    -------
-    cand1, cand2 : each [N, 5] (x_ctr, y_ctr, w, h, angle)
+    hbb: [N, 4] (x_ctr, y_ctr, w, h)
+    sobb_deltas: [N, >=5]; only the first five columns (dx, dy, dw, dh, occupancy)
+        are used. When occupancy_is_logit is True, column 4 is z_s and is decoded
+        with sigmoid. When False, column 4 is the probability t_s directly, as in
+        ground-truth candidate construction for the independent-BCE row.
+    Returns cand1, cand2: each [N, 5] (x_ctr, y_ctr, w, h, angle)
     """
     if sobb_deltas.shape[0] == 0:
         z = jt.zeros((0, 5))
@@ -326,14 +306,14 @@ def sobbb_decode_both(hbb, sobb_deltas, means=[0., 0., 0., 0.], stds=[1., 1., 1.
     gy = dy * ph + py
 
     eps = 1e-6
-    t_s_hat = jt.clamp(jt.sigmoid(z_s), eps, 1.0 - eps)
+    if occupancy_is_logit:
+        t_s_hat = jt.clamp(jt.sigmoid(z_s), eps, 1.0 - eps)
+    else:
+        t_s_hat = jt.clamp(z_s, eps, 1.0 - eps)
     S = 1.0 - t_s_hat
 
     C1 = (gw**2 - gh**2) / 4.0
     C2 = gw * gh * (2.0 * S - 1.0) / 4.0
-    # Explicit degenerate branch: at w=h and S=1/2 (C1=C2=0) the two
-    # candidates coalesce exactly; force R=A=B=0 there instead of relying
-    # on an epsilon floor (Eq. candidate_coalescence).
     deg_f = ((jt.abs(C1) < 1e-6) & (jt.abs(C2) < 1e-6)).float()
     R = jt.sqrt(jt.maximum(C1**2 + 4.0 * C2**2, 0.0))
     A = jt.sqrt(jt.maximum((R + C1) / 2.0, 0.0))
@@ -509,50 +489,58 @@ def risk_aware_score_loss(ell, q, D, tau_q=0.10, tau_s=1.0, eta=0.05, mu=1.0,
     return lambda_cal * l_cal + lambda_pair * l_pair + lambda_margin * l_margin
 
 
-def _polygon_distance(obb_a, obb_b):
-    """Approximate polygon distance between two OBBs via corner L2.
+def _obb_corners(obb):
+    """Return the four counter-clockwise corners of an OBB: [N, 4, 2]."""
+    cx, cy, w, h, a = obb[:, 0], obb[:, 1], obb[:, 2], obb[:, 3], obb[:, 4]
+    cos_a = jt.cos(a)
+    sin_a = jt.sin(a)
+    dx = jt.stack([-w / 2, w / 2, w / 2, -w / 2], dim=1)
+    dy = jt.stack([-h / 2, -h / 2, h / 2, h / 2], dim=1)
+    rx = dx * cos_a.unsqueeze(1) - dy * sin_a.unsqueeze(1) + cx.unsqueeze(1)
+    ry = dx * sin_a.unsqueeze(1) + dy * cos_a.unsqueeze(1) + cy.unsqueeze(1)
+    return jt.stack([rx, ry], dim=2)
 
-    obb_a, obb_b : [N, 5] (x, y, w, h, angle)
-    Returns : [N] mean corner distance
+
+def _points_to_polygon_boundary(points, poly):
+    """Minimum distance from each point to the closed boundary of a quad.
+
+    points, poly: [N, 4, 2]
+    Returns: [N, 4] distances.
     """
-    def _corners(obb):
-        cx, cy, w, h, a = obb[:, 0], obb[:, 1], obb[:, 2], obb[:, 3], obb[:, 4]
-        cos_a = jt.cos(a)
-        sin_a = jt.sin(a)
-        dx = jt.stack([-w / 2, w / 2, w / 2, -w / 2], dim=1)
-        dy = jt.stack([-h / 2, -h / 2, h / 2, h / 2], dim=1)
-        rx = dx * cos_a.unsqueeze(1) - dy * sin_a.unsqueeze(1) + cx.unsqueeze(1)
-        ry = dx * sin_a.unsqueeze(1) + dy * cos_a.unsqueeze(1) + cy.unsqueeze(1)
-        return jt.stack([rx, ry], dim=2)
+    starts = poly
+    ends = jt.concat([poly[:, 1:, :], poly[:, :1, :]], dim=1)
+    p = points[:, :, None, :]
+    s = starts[:, None, :, :]
+    e = ends[:, None, :, :]
+    edge = e - s
+    denom = (edge * edge).sum(dim=-1).maximum(1e-8)
+    t = ((p - s) * edge).sum(dim=-1) / denom
+    t = jt.clamp(t, 0.0, 1.0)
+    proj = s + t.unsqueeze(-1) * edge
+    dist = jt.sqrt(((p - proj) ** 2).sum(dim=-1))
+    return dist.min(dim=-1)
 
-    c_a = _corners(obb_a)
-    c_b = _corners(obb_b)
-    dist = jt.sqrt(((c_a - c_b) ** 2).sum(dim=2)).mean(dim=1)
-    return dist
+
+def _polygon_distance(obb_a, obb_b):
+    """Symmetric boundary distance between two OBBs.
+
+    obb_a, obb_b: [N, 5] (x, y, w, h, angle)
+    Returns: [N] symmetric mean vertex-to-boundary distance.
+    """
+    corners_a = _obb_corners(obb_a)
+    corners_b = _obb_corners(obb_b)
+    dist_ab = _points_to_polygon_boundary(corners_a, corners_b).mean(dim=1)
+    dist_ba = _points_to_polygon_boundary(corners_b, corners_a).mean(dim=1)
+    return 0.5 * (dist_ab + dist_ba)
 
 
 def consistency_loss(logits_orig, logits_pert, cand_orig_1, cand_orig_2,
                      cand_pert_1, cand_pert_2, tau_s=1.0, lambda_cons=1.0):
-    # S0-5: Accept lambda_cons as a scaling parameter for the consistency
-    # loss. This is multiplied with the per-sample KL divergence before
-    # returning, so callers can control the weight via config.
-    """Candidate-set consistency loss (paper Eq 34-35).
+    """Candidate-set consistency loss (Eqs. 30-31).
 
-    L_cons = KL(sg(pi(x)) || rho^dag pi(T(x)))
-
-    rho^dag minimizes total polygon distance over the two permutations
-    of the candidate pair from the perturbed view.
-
-    Parameters
-    ----------
-    logits_orig : [N, 2] scorer logits from original view (detached)
-    logits_pert : [N, 2] scorer logits from perturbed view (receives grad)
-    cand_orig_1, cand_orig_2 : [N, 5] OBB candidates from original view
-    cand_pert_1, cand_pert_2 : [N, 5] OBB candidates from perturbed view
-
-    Returns
-    -------
-    loss : [N] per-sample consistency loss
+    L_cons = KL(sg(pi(x)) || rho^dag pi(T(x))). The permutation rho^dag
+    minimizes the total detached polygon distance over the two candidate
+    permutations. logits_pert carries gradients; logits_orig is detached.
     """
     log_pi_orig = _log_softmax(logits_orig.detach() / tau_s, dim=1)
     log_pi_pert = _log_softmax(logits_pert / tau_s, dim=1)

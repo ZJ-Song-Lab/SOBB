@@ -1,7 +1,7 @@
 """Gaussian Wasserstein Distance loss for oriented bounding boxes.
 
-Reference: Yang et al., "Rethinking Rotated Object Detection
-with Gaussian Wasserstein Distance Loss", ICML 2021.
+Reference: Yang et al., "Rethinking Rotated Object Detection with Gaussian
+Wasserstein Distance Loss", ICML 2021.
 """
 import jittor as jt
 from jittor import nn
@@ -10,57 +10,40 @@ from ..registry import LOSSES
 
 @LOSSES.register_module()
 class GWDLoss(nn.Module):
-    """GWD regression loss for 5-parameter OBB (x, y, w, h, angle).
-
-    Converts predicted and target OBBs to 2-D Gaussians, then
-    computes the Wasserstein distance between them as a smooth
-    regression loss.
-    """
+    """GWD regression loss for 5-parameter OBB (x, y, w, h, angle)."""
 
     def __init__(self, loss_weight=1.0, tau=1.0):
         super(GWDLoss, self).__init__()
         self.loss_weight = loss_weight
         self.tau = tau
 
-    def _obb_to_gaussian(self, obb):
-        """Convert (x, y, w, h, angle) to 2-D Gaussian (mu, Sigma)."""
-        x, y, w, h, a = obb[0], obb[1], obb[2], obb[3], obb[4]
-        w = jt.clamp(w, min_v=1e-3)
-        h = jt.clamp(h, min_v=1e-3)
-        cos_a = jt.cos(a)
-        sin_a = jt.sin(a)
-        R = jt.stack([
-            cos_a, -sin_a,
-            sin_a, cos_a
-        ]).reshape(2, 2)
-        D = jt.array([[w * w / 12.0, 0.0],
-                       [0.0, h * h / 12.0]])
-        Sigma = R.matmul(D).matmul(R.transpose(0, 1))
-        mu = jt.array([x, y])
-        return mu, Sigma
-
-    def _gwd(self, mu1, S1, mu2, S2):
-        """Wasserstein-2 distance between two Gaussians."""
-        diff = (mu1 - mu2).reshape(2, 1)
-        S2_inv = jt.linalg.inv(S2 + jt.eye(2) * 1e-6)
-        tr_term = (S2_inv * S1).sum()
-        mid = S2_inv.matmul(S1).matmul(S2_inv)
-        det_term = jt.log(jt.linalg.det(S2 + jt.eye(2) * 1e-6) /
-                          jt.linalg.det(S1 + jt.eye(2) * 1e-6))
-        return tr_term + (diff.transpose(0, 1)).matmul(S2_inv).matmul(diff).sum() - 2 + det_term
-
     def execute(self, pred, target, weight=None, avg_factor=None):
-        """pred/target: [N, 5] OBB (x, y, w, h, angle)."""
         pred = pred.reshape(-1, 5)
         target = target.reshape(-1, 5)
-        losses = []
-        for i in range(pred.shape[0]):
-            mu1, S1 = self._obb_to_gaussian(pred[i])
-            mu2, S2 = self._obb_to_gaussian(target[i])
-            d2 = self._gwd(mu1, S1, mu2, S2)
-            losses.append(jt.clamp(d2, min_v=0.0))
-        loss = jt.stack(losses)
-        loss = jt.sqrt(loss + 1e-6) / self.tau
+
+        def _gaussian(obb):
+            x, y = obb[:, 0], obb[:, 1]
+            w = jt.clamp(obb[:, 2], min_v=1e-3)
+            h = jt.clamp(obb[:, 3], min_v=1e-3)
+            a = obb[:, 4]
+            c, s = jt.cos(a), jt.sin(a)
+            w2 = w * w / 12.0
+            h2 = h * h / 12.0
+            s11 = c * c * w2 + s * s * h2
+            s22 = s * s * w2 + c * c * h2
+            s12 = c * s * (w2 - h2)
+            det = w2 * h2
+            return x, y, s11, s22, s12, det
+
+        x1, y1, a11, a22, a12, det1 = _gaussian(pred)
+        x2, y2, b11, b22, b12, det2 = _gaussian(target)
+        center_dist = (x1 - x2) ** 2 + (y1 - y2) ** 2
+        tr_prod = a11 * b11 + a22 * b22 + 2.0 * a12 * b12
+        det_cross = det1 * det2
+        tr_sqrt = jt.sqrt(jt.maximum(tr_prod + 2.0 * jt.sqrt(jt.maximum(det_cross, 0.0)), 0.0))
+        w2_dist = center_dist + a11 + a22 + b11 + b22 - 2.0 * tr_sqrt
+        w2_dist = jt.maximum(w2_dist, 0.0)
+        loss = 1.0 - 1.0 / (self.tau + jt.sqrt(w2_dist + 1e-6))
         if weight is not None:
             loss = loss * weight.reshape(-1)
         if avg_factor is not None:

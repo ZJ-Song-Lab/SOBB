@@ -127,19 +127,22 @@ class S2ANetHead(nn.Module):
         _odm_coder = train_cfg.get('odm_cfg', {}).get('bbox_coder', {})
         self.odm_target_means = _odm_coder.get('target_means', (0., 0., 0., 0.))
         self.odm_target_stds = _odm_coder.get('target_stds', (1., 1., 1., 1.))
-        self.lambda_cons = train_cfg.get('lambda_cons', 0.0)
-        # Scorer training mode: 'scorer_only' (default, detach features+candidates),
-        # 'feature_joint' (detach candidates only, feature gets gradient),
-        # 'fully_joint' (no detach, full end-to-end gradient)
-        self.scorer_mode = train_cfg.get('scorer_mode', 'scorer_only')
-        self.loss_cal_weight = train_cfg.get('loss_cal_weight', 1.0)
-        self.loss_pair_weight = train_cfg.get('loss_pair_weight', 1.0)
-        self.loss_margin_weight = train_cfg.get('loss_margin_weight', 1.0)
-        self.use_dsof = train_cfg.get('use_dsof', True)
-        self.use_scorer = train_cfg.get('use_scorer', True)
-        self.use_sala = train_cfg.get('use_sala', True)
-        self.consistency_mode = train_cfg.get('consistency_mode', 'logit_noise')
-        self.repr_mode = train_cfg.get('repr_mode', 'sobb')
+        odm_cfg = train_cfg.get('odm_cfg', {})
+        self.lambda_cons = odm_cfg.get('lambda_cons', train_cfg.get('lambda_cons', 0.0))
+        self.scorer_mode = odm_cfg.get('scorer_mode', train_cfg.get('scorer_mode', 'scorer_only'))
+        self.loss_cal_weight = odm_cfg.get('loss_cal_weight', train_cfg.get('loss_cal_weight', 1.0))
+        self.loss_pair_weight = odm_cfg.get('loss_pair_weight', train_cfg.get('loss_pair_weight', 1.0))
+        self.loss_margin_weight = odm_cfg.get('loss_margin_weight', train_cfg.get('loss_margin_weight', 1.0))
+        self.tau_q = odm_cfg.get('tau_q', train_cfg.get('tau_q', 0.10))
+        self.tau_s = odm_cfg.get('tau_s', train_cfg.get('tau_s', 1.0))
+        self.eta = odm_cfg.get('eta', train_cfg.get('eta', 0.05))
+        self.mu = odm_cfg.get('mu', train_cfg.get('mu', 1.0))
+        self.use_dsof = odm_cfg.get('use_dsof', train_cfg.get('use_dsof', True))
+        self.dsof_mode = odm_cfg.get('dsof_mode', train_cfg.get('dsof_mode', 'dsof'))
+        self.use_scorer = odm_cfg.get('use_scorer', train_cfg.get('use_scorer', True))
+        self.use_sala = odm_cfg.get('use_sala', train_cfg.get('use_sala', True))
+        self.consistency_mode = odm_cfg.get('consistency_mode', train_cfg.get('consistency_mode', 'paired_view'))
+        self.repr_mode = odm_cfg.get('repr_mode', train_cfg.get('repr_mode', 'sobb'))
 
         self.anchor_generators = []
         for anchor_base in self.anchor_base_sizes:
@@ -207,9 +210,8 @@ class S2ANetHead(nn.Module):
         self.odm_cls = nn.Conv2d(
             self.feat_channels, self.cls_out_channels, 3, padding=1)
         
-        # C1: Conditional DSOF and scorer
-        if self.use_dsof:
-            self.dsof = DSOF(self.feat_channels)
+        if self.use_dsof and self.dsof_mode != 'none':
+            self.dsof = DSOF(self.feat_channels, mode=self.dsof_mode)
         else:
             self.dsof = None
         if self.use_scorer:
@@ -289,8 +291,7 @@ class S2ANetHead(nn.Module):
             odm_cls_feat = odm_cls_conv(odm_cls_feat)
         odm_cls_score = self.odm_cls(odm_cls_feat)
         
-        # C1: Conditional DSOF
-        if self.use_dsof:
+        if self.dsof is not None:
             f_scale, f_align = self.dsof(odm_reg_feat)
         else:
             f_scale = odm_reg_feat
@@ -325,7 +326,6 @@ class S2ANetHead(nn.Module):
         cand2 = jt.stack([x2 / gw_safe, y2 / gh_safe, log_ratio, S], dim=-1)
         candidates = jt.stack([cand1, cand2], dim=1)  # [N, 2, H, W, 4]
 
-        # C1: Conditional scorer / output assembly
         if self.use_scorer:
             if self.scorer_mode == 'fully_joint':
                 scorer_feat = f_align
@@ -430,7 +430,8 @@ class S2ANetHead(nn.Module):
              gt_bboxes,
              gt_labels,
              img_metas,
-             gt_bboxes_ignore=None):
+             gt_bboxes_ignore=None,
+             paired=None):
         
         cfg = self.train_cfg.copy()
         featmap_sizes = [featmap.size()[-2:] for featmap in odm_cls_scores]
@@ -492,20 +493,29 @@ class S2ANetHead(nn.Module):
         all_anchor_list = images_to_levels(concat_anchor_list,
                                            num_level_anchors)
 
-        # Extract predicted S (Empty Area Ratio) from ODM bbox predictions for SALA.
-        # z_s is the 5th channel (index 4); S_pred = 1 - sigmoid(z_s), detached.
         num_imgs = len(img_metas)
         num_levels = len(odm_bbox_preds)
-        pred_s_list = []
-        for img_id in range(num_imgs):
-            z_s_per_level = []
-            for lvl in range(num_levels):
-                z_s = odm_bbox_preds[lvl][img_id, 4, :, :]
-                z_s_per_level.append(z_s.reshape(-1))
-            z_s_flat = jt.concat(z_s_per_level)
-            t_s = jt.sigmoid(z_s_flat)
-            S_pred = (1.0 - t_s).detach()
-            pred_s_list.append(S_pred)
+        out_dim = odm_bbox_preds[0].shape[1]
+        pred_s_list = [None] * num_imgs
+        pred_boxes_list = [None] * num_imgs
+        if out_dim == 7:
+            for img_id in range(num_imgs):
+                z_s_per_level = []
+                box_per_level = []
+                for lvl in range(num_levels):
+                    z_s = odm_bbox_preds[lvl][img_id, 4, :, :]
+                    z_s_per_level.append(z_s.reshape(-1))
+                    anchor_lvl = refine_anchors_list[img_id][lvl].reshape(-1, 5)
+                    pred_lvl = odm_bbox_preds[lvl][img_id].permute(1, 2, 0).reshape(-1, 7)
+                    pred_boxes_lvl = dbbox_decode(
+                        anchor_lvl, pred_lvl,
+                        means=list(self.odm_target_means),
+                        stds=list(self.odm_target_stds))
+                    box_per_level.append(pred_boxes_lvl)
+                z_s_flat = jt.concat(z_s_per_level)
+                t_s = jt.clamp(jt.sigmoid(z_s_flat), 1e-6, 1.0 - 1e-6)
+                pred_s_list[img_id] = (1.0 - t_s).detach()
+                pred_boxes_list[img_id] = jt.concat(box_per_level, dim=0).detach()
 
         label_channels = self.cls_out_channels if self.use_sigmoid_cls else 1
         odm_coder_type = 'SOBB' if cfg.odm_cfg.get('bbox_coder', {}).get('type', '') == 'SOBBBBoxCoder' else 'DeltaXYWH'
@@ -522,6 +532,7 @@ class S2ANetHead(nn.Module):
             label_channels=label_channels,
             sampling=self.sampling,
             pred_s_list=pred_s_list,
+            pred_boxes_list=pred_boxes_list,
             num_level_anchors=num_level_anchors,
             bbox_coder_type=odm_coder_type)
         if cls_reg_targets is None:
@@ -548,61 +559,8 @@ class S2ANetHead(nn.Module):
                     loss_odm_cls=losses_odm_cls,
                     loss_odm_bbox=losses_odm_bbox,
                     loss_odm_sobb_cls=losses_odm_sobb_cls)
-        # S0-5: Consistency loss for single-stage path.
-        # Apply weak geometric noise to decoded OBB candidates and
-        # logit-space noise to scorer logits as a proxy for the perturbed
-        # forward pass. This produces non-zero, gradient-bearing consistency.
-        if self.lambda_cons > 0:
-            import jittor as _jt
-            _cons_losses = []
-            for _lvl_idx in range(len(odm_bbox_preds)):
-                _bbox_pred = odm_bbox_preds[_lvl_idx]
-                _labels = labels_list[_lvl_idx]
-                _anchors = all_anchor_list[_lvl_idx]
-                _reg_pred = _bbox_pred.permute(0, 2, 3, 1).reshape(-1, 7)
-                _labels_flat = _labels.reshape(-1)
-                _pos_inds = (_labels_flat > 0)
-                if _pos_inds.any():
-                    _pos_reg = _reg_pred[_pos_inds]
-                    _pos_anchors = _anchors.reshape(-1, 5)[_pos_inds]
-                    _pos_amb = _pos_reg[:, 5:]
-                    # Convert OBB anchors to HBB for sobbb_decode_both
-                    _ax = _pos_anchors[:, 0]
-                    _ay = _pos_anchors[:, 1]
-                    _aw = _pos_anchors[:, 2]
-                    _ah = _pos_anchors[:, 3]
-                    _aa = _pos_anchors[:, 4]
-                    _cos_a = jt.abs(jt.cos(_aa))
-                    _sin_a = jt.abs(jt.sin(_aa))
-                    _pos_anchor_hbb = jt.stack([
-                        _ax, _ay,
-                        _aw * _cos_a + _ah * _sin_a,
-                        _aw * _sin_a + _ah * _cos_a], dim=1)
-                    _c1, _c2 = sobbb_decode_both(
-                        _pos_anchor_hbb, _pos_reg,
-                        means=list(self.odm_target_means),
-                        stds=list(self.odm_target_stds))
-                    _n = _c1.shape[0]
-                    _ang_n = _jt.randn(_n) * 0.02
-                    _tr_n = _jt.randn(_n, 2) * 0.5
-                    _c1p = _c1.clone()
-                    _c1p[:, 0] = _c1p[:, 0] + _tr_n[:, 0]
-                    _c1p[:, 1] = _c1p[:, 1] + _tr_n[:, 1]
-                    _c1p[:, 4] = _c1p[:, 4] + _ang_n
-                    _c2p = _c2.clone()
-                    _c2p[:, 0] = _c2p[:, 0] + _tr_n[:, 0]
-                    _c2p[:, 1] = _c2p[:, 1] + _tr_n[:, 1]
-                    _c2p[:, 4] = _c2p[:, 4] + _ang_n
-                    # Perturbed logits: add noise for non-zero KL
-                    _amb_p = _pos_amb + _jt.randn_like(_pos_amb) * 0.01
-                    _l = consistency_loss(
-                        _pos_amb, _amb_p,
-                        _c1, _c2, _c1p, _c2p,
-                        tau_s=1.0, lambda_cons=self.lambda_cons)
-                    _cons_losses.append(_l.mean())
-                else:
-                    _cons_losses.append(_jt.array(0.0))
-            losses['loss_cons'] = _cons_losses
+        if paired is not None and out_dim == 7:
+            losses['loss_cons'] = paired['loss']
         return losses
 
     def loss_fam_single(self,
@@ -662,19 +620,40 @@ class S2ANetHead(nn.Module):
                                               1).reshape(-1, self.cls_out_channels)
         loss_odm_cls = self.loss_odm_cls(
             odm_cls_score, labels, label_weights, avg_factor=num_total_samples)
-        # regression loss: split geometric (SmoothL1) and candidate scores (BCE)
+        anchors = anchors.reshape(-1, 5)
+        pos_inds = (labels > 0)
+        out_dim = odm_bbox_pred.shape[1]
+        if out_dim == 5:
+            bbox_targets = bbox_targets.reshape(-1, 5)
+            bbox_weights = bbox_weights.reshape(-1, 5)
+            reg_pred = odm_bbox_pred.permute(0, 2, 3, 1).reshape(-1, 5)
+            if self.repr_mode in ('gwd', 'kfiou'):
+                pred_obb = delta2bbox_rotated(
+                    anchors, reg_pred,
+                    means=self.odm_target_means, stds=self.odm_target_stds)
+                gt_obb = delta2bbox_rotated(
+                    anchors, bbox_targets,
+                    means=self.odm_target_means, stds=self.odm_target_stds)
+                w = bbox_weights[:, 0]
+                loss_odm_bbox = self.loss_odm_bbox(
+                    pred_obb, gt_obb, weight=w, avg_factor=num_total_samples)
+            else:
+                loss_odm_bbox = self.loss_odm_bbox(
+                    reg_pred,
+                    bbox_targets,
+                    bbox_weights,
+                    avg_factor=num_total_samples)
+            loss_odm_sobb_cls = reg_pred.sum() * 0.0
+            return loss_odm_cls, loss_odm_bbox, loss_odm_sobb_cls
+
         bbox_targets = bbox_targets.reshape(-1, 7)
         bbox_weights = bbox_weights.reshape(-1, 7)
         odm_bbox_pred = odm_bbox_pred.permute(0, 2, 3, 1).reshape(-1, 7)
 
-        # Split: reg_pred = [dx, dy, dw, dh, z_s] (first 5), amb_pred = [s1, s2] (last 2)
         reg_pred = odm_bbox_pred[:, :5]
         amb_pred = odm_bbox_pred[:, 5:]
         reg_target = bbox_targets[:, :5]
-        amb_target = bbox_targets[:, 5:]
 
-        # Decode-then-loss for the shape parameter t_s:
-        # t_s_hat = clip(sigmoid(z_s), eps, 1-eps)
         eps = 1e-6
         z_s = reg_pred[:, 4]
         t_s_hat = jt.clamp(jt.sigmoid(z_s), eps, 1.0 - eps)
@@ -686,9 +665,6 @@ class S2ANetHead(nn.Module):
             bbox_weights[:, :5],
             avg_factor=num_total_samples)
 
-        # Risk-aware pairwise scoring loss (calibration + pairwise + margin)
-        anchors = anchors.reshape(-1, 5)
-        pos_inds = (labels > 0)
         if pos_inds.any():
             pos_anchors = anchors[pos_inds]
             ax, ay, aw, ah, aa = (pos_anchors[:, i] for i in range(5))
@@ -699,19 +675,39 @@ class S2ANetHead(nn.Module):
             pos_reg_pred = reg_pred[pos_inds]
             pos_amb_pred = amb_pred[pos_inds]
             pos_bbox_targets = bbox_targets[pos_inds]
-            pos_pred_7 = jt.concat([pos_reg_pred, pos_amb_pred], dim=1)
-            cand1, cand2 = sobbb_decode_both(
-                pos_anchor_hbb, pos_pred_7,
-                means=list(self.odm_target_means), stds=list(self.odm_target_stds))
-            gt_obb = reconstruct_gt_obb(
-                pos_anchor_hbb, pos_bbox_targets,
-                means=list(self.odm_target_means), stds=list(self.odm_target_stds))
-            q, D = compute_risk_aware_inputs(cand1, cand2, gt_obb)
-            l_score = risk_aware_score_loss(pos_amb_pred, q, D,
-                lambda_cal=self.loss_cal_weight,
-                lambda_pair=self.loss_pair_weight,
-                lambda_margin=self.loss_margin_weight)
-            loss_odm_sobb_cls = l_score.sum() / num_total_samples
+            if (self.loss_cal_weight == 0.0 and
+                    self.loss_pair_weight == 0.0 and
+                    self.loss_margin_weight == 0.0):
+                gt_cand1, gt_cand2 = sobbb_decode_both(
+                    pos_anchor_hbb, pos_bbox_targets,
+                    means=list(self.odm_target_means),
+                    stds=list(self.odm_target_stds),
+                    occupancy_is_logit=False)
+                gt_obb = reconstruct_gt_obb(
+                    pos_anchor_hbb, pos_bbox_targets,
+                    means=list(self.odm_target_means),
+                    stds=list(self.odm_target_stds))
+                q_gt, _ = compute_risk_aware_inputs(gt_cand1, gt_cand2, gt_obb)
+                loss_odm_sobb_cls = self.loss_odm_sobb_cls(
+                    pos_amb_pred, q_gt.detach(), jt.ones_like(q_gt),
+                    avg_factor=max(num_total_samples, 1))
+            else:
+                pos_pred_7 = jt.concat([pos_reg_pred, pos_amb_pred], dim=1)
+                cand1, cand2 = sobbb_decode_both(
+                    pos_anchor_hbb, pos_pred_7,
+                    means=list(self.odm_target_means), stds=list(self.odm_target_stds))
+                gt_obb = reconstruct_gt_obb(
+                    pos_anchor_hbb, pos_bbox_targets,
+                    means=list(self.odm_target_means), stds=list(self.odm_target_stds))
+                q, D = compute_risk_aware_inputs(cand1, cand2, gt_obb)
+                l_score = risk_aware_score_loss(
+                    pos_amb_pred, q, D,
+                    tau_q=self.tau_q, tau_s=self.tau_s,
+                    eta=self.eta, mu=self.mu,
+                    lambda_cal=self.loss_cal_weight,
+                    lambda_pair=self.loss_pair_weight,
+                    lambda_margin=self.loss_margin_weight)
+                loss_odm_sobb_cls = l_score.sum() / num_total_samples
         else:
             loss_odm_sobb_cls = amb_pred.sum() * 0.0
         return loss_odm_cls, loss_odm_bbox, loss_odm_sobb_cls
@@ -775,8 +771,8 @@ class S2ANetHead(nn.Module):
             else:
                 scores = cls_score.softmax(-1)
 
-            bbox_pred = bbox_pred.permute(1, 2, 0).reshape(-1, 7)
-            # anchors = rect2rbox(anchors)
+            out_dim = bbox_pred.shape[0]
+            bbox_pred = bbox_pred.permute(1, 2, 0).reshape(-1, out_dim)
             nms_pre = cfg.get('nms_pre', -1)
             if nms_pre > 0 and scores.shape[0] > nms_pre:
                 # Get maximum scores for foreground classes.
@@ -789,8 +785,12 @@ class S2ANetHead(nn.Module):
                 bbox_pred = bbox_pred[topk_inds, :]
                 scores = scores[topk_inds, :]
             
-            # Use dbbox_decode for SOBB 7-parameter decoding to [x,y,w,h,a]
-            bboxes = dbbox_decode(anchors, bbox_pred, self.odm_target_means, self.odm_target_stds)
+            if out_dim == 7:
+                bboxes = dbbox_decode(
+                    anchors, bbox_pred, self.odm_target_means, self.odm_target_stds)
+            else:
+                bboxes = delta2bbox_rotated(
+                    anchors, bbox_pred, self.odm_target_means, self.odm_target_stds)
             mlvl_bboxes.append(bboxes)
             mlvl_scores.append(scores)
         mlvl_bboxes = jt.contrib.concat(mlvl_bboxes)

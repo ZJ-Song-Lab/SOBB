@@ -209,7 +209,7 @@ class RPNHead(nn.Module):
         anchors = jt.concat(mlvl_anchors)
         # print(gt_bboxes)
 
-        # # filter TODO
+
         # w,h = target["img_size"]
         # inside_flags = (anchors[:,0]>=0) & (anchors[:,1]>=0 )& (anchors[:,2]<w) & (anchors[:,3]<h)
         # anchors = anchors[inside_flags,:]

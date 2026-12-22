@@ -32,10 +32,8 @@ submit_zips
 *.sh
 test_configs
 projects/*/test_datas*
-!docs/images/vis2.jpg
-!docs/images/vis.jpg
-!docs/images/SOBB.jpg
-!docs/images/DSOF.jpg
+!docs/images/fig*.jpg
+!docs/images/fig*.png
 
 tools/analysis_dota.py
 
